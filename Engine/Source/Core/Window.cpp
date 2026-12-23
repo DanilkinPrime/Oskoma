@@ -3,7 +3,18 @@
 #include "Window.h"
 #include "Core/Log.h"
 
+#include <cstdio>
+#include <cstdlib>
+
 namespace fr {
+	static void Fail(const char* message) {
+		std::fprintf(stderr, "%s\n", message);
+#ifdef _WIN32
+		MessageBoxA(nullptr, message, "Fractal Engine", MB_OK | MB_ICONERROR);
+#endif
+		std::exit(EXIT_FAILURE);
+	}
+
 	FRWindow::FRWindow(const FRchar* title) {
 		INFO("Creating Window...");
 		glfwInit();
@@ -21,10 +32,18 @@ namespace fr {
 		glfwWindowHint(GLFW_REFRESH_RATE, vMode->refreshRate);
 
 		window = glfwCreateWindow(Size->x, Size->y, title, nullptr, nullptr);
-		assert(window && "Failed To Create Window!!");
+		if (!window) {
+			const char* error = nullptr;
+			glfwGetError(&error);
+			Fail(error ? error : "Failed to create window");
+		}
 		glfwMakeContextCurrent(window);
 
-		assert(gladLoadGLLoader((GLADloadproc)glfwGetProcAddress));
+		// Must not be inside assert(): Release builds remove assert completely.
+		if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
+			Fail("Failed to load OpenGL functions");
+		if (!GLAD_GL_VERSION_3_3)
+			Fail("OpenGL 3.3 or newer is required");
 
 		GLCALL(glEnable(GL_STENCIL_TEST));
 		GLCALL(glEnable(GL_DEPTH_TEST));
