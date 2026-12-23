@@ -31,8 +31,13 @@ namespace fr {
 		glfwTerminate();
 	}
 
-	Engine::Engine() : isRunning(true), isGameRunnig(false), viewSize(0), window(nullptr), outputBuffer(nullptr) {
-		#if defined(FR_BULID)
+		Engine::Engine() : isRunning(true), isGameRunnig(false), viewSize(0), window(nullptr), shadowBuffer(nullptr), outputBuffer(nullptr) {
+	}
+
+
+	FRuint Engine::Initialize() {
+		INFO("Loading Fractal Engine!");
+        #if defined(FR_BULID)
 			std::string WinName = WINDOW_NAME;
 		#else
 			std::string WinName = "Fractal Engine " VERSION;
@@ -43,11 +48,6 @@ namespace fr {
 		shadowBuffer = FRWin->GetDepthBuffer();
 		outputBuffer = FRWin->outputBuffer;
 		window = FRWin->GetWindow();
-	}
-
-	FRuint Engine::Initialize() {
-		INFO("Loading Fractal Engine!");
-
 		// register component list
 		ECS::Manager.RegisterCompList<Camera>();
 		ECS::Manager.RegisterCompList<Transform>();
