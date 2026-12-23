@@ -52,7 +52,7 @@ FetchContent_Declare(
 FetchContent_Declare(
     tinyxml2
     GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git
-    GIT_TAG 8.0.0
+    GIT_TAG 10.0.0
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(glfw assimp tinyxml2)
