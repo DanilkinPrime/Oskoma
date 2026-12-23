@@ -27,7 +27,16 @@ target_link_libraries(FractalEngine
 
 if(FRACTAL_CSHARP)
     add_dependencies(FractalEngine FractalScriptCore GameScripts)
-    target_link_libraries(FractalEngine PUBLIC "${NETHOST_LIBRARY}")
+
+    # .NET hosting headers: nethost.h, hostfxr.h, coreclr_delegates.h
+    target_include_directories(FractalEngine PRIVATE
+        "${NETHOST_NATIVE_DIR}"
+    )
+
+    target_link_libraries(FractalEngine PUBLIC
+        "${NETHOST_LIBRARY}"
+    )
+
     if(UNIX AND NOT APPLE)
         target_link_libraries(FractalEngine PUBLIC ${CMAKE_DL_LIBS})
     endif()
