@@ -63,7 +63,7 @@ jobs:
           cmake -S . -B build -A x64 `
             -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_POLICY_VERSION_MINIMUM:STRING=3.5" `
-            -DFRACTAL_CSHARP=ON
+            -DFRACTAL_CSHARP=OFF
 
       - name: Build
         run: cmake --build build --config Release --parallel 2
