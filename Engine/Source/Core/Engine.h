@@ -77,7 +77,7 @@ namespace fr {
 		SamplerBuffer* outputBuffer;
 	};
 
-	static Engine Core;
+	extern Engine Core;
 }
 
 #endif
