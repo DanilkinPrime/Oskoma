@@ -147,9 +147,10 @@ namespace fr {
         }
     };
     
-    String operator+(const char* f, String s) {
+    inline String operator+(const char* f, String s) {
         String result = String(f);
         result += s;
         return result;
     }
+   
 }
