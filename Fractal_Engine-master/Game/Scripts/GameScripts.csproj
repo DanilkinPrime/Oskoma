@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>GameScripts</AssemblyName>
+    <RootNamespace>Game</RootNamespace>
+    <OutputType>Library</OutputType>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+
+    <!-- The editor's "Build & Reload Scripts" button (and CI) run `dotnet build`
+         against this project. Its only dependency is ScriptCore, which the engine
+         loads once at startup; it is never copied into our output, only referenced
+         for compilation, so add -r:False below is not needed - Private=false does it. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ScriptCore/ScriptCore.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

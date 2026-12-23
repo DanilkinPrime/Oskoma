@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>FractalScriptCore</AssemblyName>
+    <RootNamespace>Fractal.ScriptCore</RootNamespace>
+
+    <!-- This assembly is loaded directly by the native host via hostfxr, so it
+         must not produce an apphost / deps.json that assumes it is an app. -->
+    <OutputType>Library</OutputType>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+
+    <!-- Keep this in sync with Game/FractalScriptHost.runtimeconfig.json -->
+    <Configurations>Debug;Release</Configurations>
+  </PropertyGroup>
+
+</Project>
