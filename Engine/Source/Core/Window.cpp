@@ -19,7 +19,7 @@ namespace fr {
 		INFO("Creating Window...");
 		glfwInit();
 		glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
+		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
 		glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 
 		auto vMode = glfwGetVideoMode(glfwGetPrimaryMonitor());
@@ -43,7 +43,7 @@ namespace fr {
 		if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
 			Fail("Failed to load OpenGL functions");
 		if (!GLAD_GL_VERSION_3_3)
-			Fail("OpenGL 3.3 or newer is required");
+			Fail(reinterpret_cast<const char*>(glGetString(GL_VERSION))); // shows the version you got
 
 		GLCALL(glEnable(GL_STENCIL_TEST));
 		GLCALL(glEnable(GL_DEPTH_TEST));
