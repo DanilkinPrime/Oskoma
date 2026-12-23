@@ -1,0 +1,76 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+          architecture: x64
+
+      - name: Install native dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build g++ pkg-config \
+            libgl1-mesa-dev libglu1-mesa-dev \
+            xorg-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libxkbcommon-dev \
+            wayland-protocols libwayland-dev zlib1g-dev
+
+      - name: Check CMake
+        run: cmake --version
+
+      - name: Check required vendored files
+        shell: bash
+        run: |
+          test -f Engine/Thirdparty/cmake/glad/src/glad.c
+          test -f Engine/Thirdparty/includes/glad/glad.h
+          test -f Engine/Thirdparty/includes/glm/glm.hpp
+          test -f Engine/Thirdparty/includes/nethost/nethost.h
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: >-
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_POLICY_VERSION_MINIMUM:STRING=3.5
+          -DFRACTAL_CSHARP=ON
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_POLICY_VERSION_MINIMUM:STRING=3.5" `
+            -DFRACTAL_CSHARP=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Oskoma-${{ runner.os }}-x64
+          path: Bin/
+          if-no-files-found: warn
