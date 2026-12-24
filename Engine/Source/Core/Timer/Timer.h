@@ -14,5 +14,5 @@ namespace fr {
 		float lastFrame, deltaTime;
 	};
 
-	static T_Timer Timer;
+	extern T_Timer Timer;
 }
