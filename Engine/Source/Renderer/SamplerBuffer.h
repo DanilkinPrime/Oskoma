@@ -38,12 +38,38 @@ public:
 	}
 
 	void SetSize(GLsizei w, GLsizei h) {
-		width = w;
-		height = h;
-		GLCALL(glBindTexture(GL_TEXTURE_2D, textureID));
-		GLCALL(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL));
-		GLCALL(glBindTexture(GL_TEXTURE_2D, 0));
-	}
+    if (w <= 0 || h <= 0)
+        return;
+
+    if (width == w && height == h)
+        return;
+
+    width = w;
+    height = h;
+
+    glBindTexture(GL_TEXTURE_2D, textureID);
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGBA,
+        width,
+        height,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        nullptr
+    );
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glBindRenderbuffer(GL_RENDERBUFFER, renderID);
+    glRenderbufferStorage(
+        GL_RENDERBUFFER,
+        GL_DEPTH24_STENCIL8,
+        width,
+        height
+    );
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+}
 
 	void Bind() {
 		GLCALL(glBindFramebuffer(GL_FRAMEBUFFER, bufferID));
