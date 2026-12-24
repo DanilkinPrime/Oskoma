@@ -18,19 +18,21 @@ int main(int argc, char** argv) {
 	Timer.Initialize();
 	
 	while (Core.Run()) {
-		Timer.Tick();
-		Events.Poll();
-		Core.Update();
+    Timer.Tick();
+    Events.Poll();
 
-		if (!Core.GameRun()) {
-			Core.SetViewport(UI.ViewSize());
-			UI.Display();
-		}
-		Core.Render();
+    if (!Core.GameRun()) {
+        Core.SetViewport(UI.ViewSize());
+    }
 
-		static int frame = 0;
-		if (frame < 3) { INFO("Frame drawn"); frame++; }
-	}
+    Core.Update();
+
+    if (!Core.GameRun()) {
+        UI.Display();
+    }
+
+    Core.Render();
+}
 
 	return FR_NULL;
 }
