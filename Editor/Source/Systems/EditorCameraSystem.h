@@ -32,7 +32,11 @@ public:
 		Dispatcher.AddListener<MouseScrollEvent>(std::bind(&EditorCameraSystem::OnZoomCallback, this, _1));
 	}
 
-	void Update() { }
+	void Update() override {
+        if (UI.ViewSize().x > 0 && UI.ViewSize().y > 0) {
+            SetShadersUniforms();
+        }
+    }
 
 	void SetShadersUniforms() {
 		camera.SetUniformVP(skybox, UI.ViewSize(), 0);
@@ -41,11 +45,7 @@ public:
 		}
 		UI.SetGizmoViewProjection(camera.GetView(), camera.GetProj(UI.ViewSize()));
 	}
-void Update() override {
-    if (UI.ViewSize().x > 0 && UI.ViewSize().y > 0) {
-        SetShadersUniforms();
-    }
-}
+
 	void OnDragCallback(const Event& event) {
 		auto e = Dispatcher.Cast<MouseEvent>(event);
 		if (IsMouseOverViewport(e) && !ImGuizmo::IsUsing()) {
