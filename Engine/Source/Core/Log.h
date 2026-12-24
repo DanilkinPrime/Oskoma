@@ -6,6 +6,7 @@
 #include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
+#include <chrono>
 
 namespace fr {
 	namespace Log {
@@ -13,7 +14,9 @@ namespace fr {
 		inline void WarnLog(String log) { std::cout << termcolor::bright_magenta << "[WARN] " << log.CString() << termcolor::white << std::endl; }
 		inline void InfoLog(String log) {
 		#ifndef FR_BULID
-			std::cout << "[" << termcolor::bright_green << " OK " << "] " << termcolor::white << log.CString() << std::endl; 
+			static const auto start = std::chrono::steady_clock::now();
+			const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+			std::cout << "[" << termcolor::bright_green << " OK " << "] " << termcolor::white << sec << "s " << log.CString() << std::endl;
 		#endif
 		}
 	}
