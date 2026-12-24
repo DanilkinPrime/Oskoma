@@ -23,7 +23,7 @@ public:
 		grid = GLGrid(10);
     }
 
-	void Update() override {
+	void Render() override {
 		shader.Bind();
 		grid.Render();
 	}
