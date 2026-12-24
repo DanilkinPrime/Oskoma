@@ -44,7 +44,7 @@ namespace fr {
 		#endif
 
 		FRWindow* FRWin = new FRWindow(WinName.c_str());
-
+        Resource.Initialize();
 		shadowBuffer = FRWin->GetDepthBuffer();
 		outputBuffer = FRWin->outputBuffer;
 		window = FRWin->GetWindow();
