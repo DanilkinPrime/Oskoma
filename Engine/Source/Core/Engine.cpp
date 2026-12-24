@@ -123,6 +123,10 @@ namespace fr {
 		if (!isGameRunnig) {
 			outputBuffer->Clear();
 			ECS::Manager.Render();
+
+			// Scene is in the offscreen buffer; switch to the window so the UI is drawn there.
+			GLCALL(glBindFramebuffer(GL_FRAMEBUFFER, 0));
+			GLCALL(glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT));
 		}
 		else {
 			if (Events.IsKeyPressed(FR_KEY_ESCAPE)) {
@@ -137,12 +141,9 @@ namespace fr {
 
 	void Engine::Render() {
 		GLCALL(glBindFramebuffer(GL_FRAMEBUFFER, 0));
-		GLCALL(glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT));
-
-		if (!isGameRunnig) {
-			
-		}
-		else {
+		// Do not clear while editing: that would erase the UI drawn just before this.
+		if (isGameRunnig) {
+			GLCALL(glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT));
 			ECS::Manager.Render();
 		}
 
