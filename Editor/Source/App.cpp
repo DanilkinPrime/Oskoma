@@ -13,7 +13,6 @@ int main(int argc, char** argv) {
 	//Resource.LoadModel("WTF", "Resource/Models/Nature/NatureFreePack1.obj");
 	//Resource.LoadModel("Car", "Resource/Models/car.obj");
 	Core.Initialize();
-	Resource.Initialize();
 	//ECS::Manager.AddEditorSystem<EditorCameraSystem>();
 	//UI.Initialiaze();
 	Timer.Initialize();
