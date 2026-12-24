@@ -3,7 +3,7 @@
 #include "Core/Log.h"
 
 namespace fr {
-
+    T_Timer Timer;
 	T_Timer::T_Timer() : deltaTime(0.0f), lastFrame(0.0f) {
 
 	}
