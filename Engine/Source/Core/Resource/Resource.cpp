@@ -3,6 +3,7 @@
 //#include "Vendor/STB/stb_image.h"
 
 namespace fr {
+    RsrcManager Resource;
 	RsrcManager::RsrcManager(){}
 
 	RsrcManager::~RsrcManager(){
