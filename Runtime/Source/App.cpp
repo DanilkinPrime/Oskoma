@@ -8,8 +8,7 @@
 using namespace fr;
 
 int main(int argc, char** argv) {
-	Core.Initialize();
-	Resource.Initialize(); 
+	Core.Initialize(); 
 	Timer.Initialize();
 
 	while (Core.Run()) {
