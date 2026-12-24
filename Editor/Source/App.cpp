@@ -10,11 +10,11 @@
 using namespace fr;
 
 int main(int argc, char** argv) {
-	//Resource.LoadModel("WTF", "Resource/Models/Nature/NatureFreePack1.obj");
-	//Resource.LoadModel("Car", "Resource/Models/car.obj");
 	Core.Initialize();
-	//ECS::Manager.AddEditorSystem<EditorCameraSystem>();
-	//UI.Initialiaze();
+    UI.Initialiaze();
+
+	ECS::Manager.AddEditorSystem<EditorCameraSystem>();
+	ECS::Manager.ActivateEditorSystems();
 	Timer.Initialize();
 	
 	while (Core.Run()) {
@@ -23,8 +23,8 @@ int main(int argc, char** argv) {
 		Core.Update();
 
 		if (!Core.GameRun()) {
-			//Core.SetViewport(UI.ViewSize());
-			//UI.Display();
+			Core.SetViewport(UI.ViewSize());
+			UI.Display();
 		}
 		Core.Render();
 	}
