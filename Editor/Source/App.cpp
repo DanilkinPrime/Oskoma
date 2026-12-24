@@ -27,6 +27,9 @@ int main(int argc, char** argv) {
 			UI.Display();
 		}
 		Core.Render();
+
+		static int frame = 0;
+		if (frame < 3) { INFO("Frame drawn"); frame++; }
 	}
 
 	return FR_NULL;
