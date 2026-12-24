@@ -67,5 +67,5 @@ namespace fr {
 		std::map<std::string, std::shared_ptr<Model3D>> models;
 	};
 
-	static RsrcManager Resource;
+	extern RsrcManager Resource;
 }
