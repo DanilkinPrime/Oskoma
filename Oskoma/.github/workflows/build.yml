@@ -1,0 +1,50 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux,   os: ubuntu-latest }
+          - { name: windows, os: windows-latest }
+          - { name: macos,   os: macos-latest }
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: bash
+        run: |
+          cmake --install build --config Release --component game --prefix dist
+          # tar keeps the executable permission on Linux and macOS
+          cmake -E chdir dist cmake -E tar czf ../oskoma-${{ matrix.name }}.tar.gz .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oskoma-${{ matrix.name }}
+          path: ${{ runner.os == 'Windows' && 'dist/' || format('oskoma-{0}.tar.gz', matrix.name) }}
+          if-no-files-found: error
