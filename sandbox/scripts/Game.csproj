@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The engine passes this; the default is for building from an IDE. -->
+    <ScriptCoreDir Condition="'$(ScriptCoreDir)' == ''">$(MSBuildThisFileDirectory)../../build/scripts</ScriptCoreDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Oskoma.ScriptCore">
+      <HintPath>$(ScriptCoreDir)/Oskoma.ScriptCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

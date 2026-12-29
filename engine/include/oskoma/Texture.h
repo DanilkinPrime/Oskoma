@@ -11,7 +11,10 @@ public:
     Texture& operator=(const Texture&) = delete;
 
     bool Load(const std::string& path);   // PNG, JPG, BMP, TGA
+    // RGBA, 8 bits per channel. repeat = tile instead of clamping at the edges.
+    bool Create(const unsigned char* pixels, int width, int height, bool repeat = false);
     void Destroy();
+    unsigned int Id() const { return m_id; }
     void Bind() const;
     int Width() const { return m_width; }
     int Height() const { return m_height; }

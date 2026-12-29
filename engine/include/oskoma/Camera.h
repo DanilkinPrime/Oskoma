@@ -22,7 +22,9 @@ struct Camera3D {
     glm::vec3 Forward() const;
     glm::vec3 Right() const;
     void Rotate(float yawDegrees, float pitchDegrees);
-    glm::mat4 ViewProjection(int width, int height) const;
+    glm::mat4 View() const;
+    glm::mat4 Projection(int width, int height) const;
+    glm::mat4 ViewProjection(int width, int height) const { return Projection(width, height) * View(); }
 };
 
 } // namespace oskoma

@@ -4,8 +4,9 @@ A small C++17 / OpenGL 3.3 engine.
 
 ## Build
 
-Needs CMake 3.20+, Git, a C++17 compiler and an internet connection for the first
-configure (GLFW, GLM and stb are downloaded automatically).
+Needs CMake 3.20+, Git, the .NET 10 SDK, a C++17 compiler and an internet connection for the first
+configure (GLFW, GLM, stb, miniaudio, Jolt Physics, Dear ImGui, ImGuizmo, tinygltf,
+tinyobjloader and nlohmann/json are downloaded automatically).
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
@@ -16,32 +17,77 @@ Ubuntu/Debian packages:
 
     sudo apt install build-essential cmake git libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
 
-## Demo controls
+## Editor
+
+The `sandbox` program is the editor: **Hierarchy**, **Viewport** and **Inspector**
+panels that can be dragged and docked.
 
 | Input | Action |
 |---|---|
-| W A S D, Q / E | Fly the 3D camera (down / up) |
-| Hold right mouse | Look around |
-| Arrow keys | Move the sprite |
-| Left click | Stamp a sprite |
-| Mouse wheel | Zoom the 2D camera |
-| Space | Reset |
-| Esc | Quit |
+| Left click | Select an object |
+| W / E / R | Move / rotate / scale gizmo (3D objects) |
+| Hold right mouse + W A S D, Q E | Fly the camera |
+| Mouse wheel | Move forward / back |
+| Ctrl+D, Delete | Duplicate, delete |
+| Ctrl+S | Save the scene |
+| Play button | Run physics and C# scripts |
+| Stop button or Esc | Restore the scene as it was before Play |
+| F (during Play) | Throw a cube |
+| Arrow keys (during Play) | Move the sprite (`Player.cs`) |
 
-Frame time and FPS are shown in the window title.
+There is no undo yet, and closing the window does not ask about unsaved changes
+(the title shows `*` when there are some).
+
+## Scenes and models
+
+Scenes are JSON files in `sandbox/assets/scenes/`; `main.json` opens at start.
+To open or save another one, type its name under **File > Scene name**.
+
+Put `.glb`, `.gltf` or `.obj` files in `sandbox/assets/models/` and pick them under
+**Add > Model**. Imports are centered and scaled to fit 1 unit; use Scale to resize.
+Supported: static triangles, base color and base color texture. Not supported:
+animation, skinning, normal maps. Colliders are boxes around the model.
 
 ## Layout
 
     engine/include/oskoma/   public headers
     engine/src/              implementation
-    sandbox/                 demo game (class Game : public oskoma::Application)
+    sandbox/                 editor, C# scripts and assets
     external/glad/           OpenGL 3.3 core loader (generated with glad2)
+
+## Objects, physics and sound
+
+A `GameObject` is plain data (transform, model or sprite, color, script, physics),
+which is what gets saved. `Scene::Start()` creates the physics bodies and
+`Scene::Stop()` removes them.
+
+## C# scripting
+
+Game code lives in `sandbox/scripts/` and compiles to `Game.dll`. Derive from
+`Script`, override `OnCreate` / `OnUpdate`, and name the class on an object:
+
+```cpp
+object.script = "Sandbox.Player";
+```
+
+In the editor, choose it under **Inspector > C# script**.
+
+Save a `.cs` file while the game runs and the engine rebuilds and reloads it
+(watch the console). If the build fails, the old code keeps running. After a
+reload, C# fields start fresh and `OnCreate` runs again; object positions, which
+live in C++, are kept.
+
+To add an internal call, add the function and its `NativeApi` entry in
+`engine/src/ScriptEngine.cpp`, then the matching entry, in the same order, in
+`managed/Oskoma.ScriptCore/Native.cs`. Rebuild the engine; this part does not hot reload.
+
+A packaged build needs the .NET 10 runtime (or newer) on the player's computer.
 
 ## Notes
 
-- Game code overrides `Init`, `Update(deltaTime)`, `Render` and `Shutdown`.
+- Applications override `Init`, `Update(deltaTime)`, `Render` and `Shutdown`.
 - `deltaTime` is in seconds and capped at 0.1.
-- The demo loads `assets/` from next to the executable; the build copies it there.
+- The editor uses `sandbox/assets/` when it exists, otherwise `assets/` next to the program.
 - `.github/workflows/build.yml` builds Linux, Windows and macOS packages on each push
   and pull request. Download them from the run page under **Actions > Artifacts**.
 - `SpriteRenderer` issues one draw call per sprite. Add batching when you have thousands.

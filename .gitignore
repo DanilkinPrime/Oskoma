@@ -1,2 +1,6 @@
 build/
 .vs/
+obj/
+bin/
+imgui.ini
+*.json.tmp

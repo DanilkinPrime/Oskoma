@@ -22,29 +22,141 @@ FetchContent_Declare(glm  GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_T
 FetchContent_Declare(stb  GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG 21866938dc8288aec83f31bb02e655a0d3847cd7)
 FetchContent_MakeAvailable(glfw glm stb)
 
+# Audio: single header, so only download it (SOURCE_SUBDIR skips its own build).
+FetchContent_Declare(miniaudio GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG 0.11.25 GIT_SHALLOW TRUE SOURCE_SUBDIR do-not-build)
+FetchContent_MakeAvailable(miniaudio)
+
+# Physics. AVX and friends stay off so the downloadable builds run on older CPUs.
+foreach(option USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD
+        INTERPROCEDURAL_OPTIMIZATION OVERRIDE_CXX_FLAGS ENABLE_ALL_WARNINGS
+        ENABLE_OBJECT_STREAM DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE)
+    set(${option} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY ON CACHE BOOL "" FORCE)
+FetchContent_Declare(jolt GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+    GIT_TAG v5.5.0 GIT_SHALLOW TRUE SOURCE_SUBDIR Build)
+FetchContent_MakeAvailable(jolt)
+
 find_package(OpenGL REQUIRED)
+
+# Editor UI, model loading and JSON. All header-only or a few sources.
+FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.93.1-docking GIT_SHALLOW TRUE SOURCE_SUBDIR do-not-build)
+FetchContent_Declare(imguizmo GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+    GIT_TAG 5b473bc30438dc128520b90b688745bca85c4a91 SOURCE_SUBDIR do-not-build)
+FetchContent_Declare(json GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG v3.12.0 GIT_SHALLOW TRUE SOURCE_SUBDIR do-not-build)
+FetchContent_Declare(tinygltf GIT_REPOSITORY https://github.com/syoyo/tinygltf.git
+    GIT_TAG v2.9.7 GIT_SHALLOW TRUE SOURCE_SUBDIR do-not-build)
+FetchContent_Declare(tinyobj GIT_REPOSITORY https://github.com/tinyobjloader/tinyobjloader.git
+    GIT_TAG v2.0.0-rc4 GIT_SHALLOW TRUE SOURCE_SUBDIR do-not-build)
+FetchContent_MakeAvailable(imgui imguizmo json tinygltf tinyobj)
+
+# ---- .NET hosting ------------------------------------------------------------
+find_program(DOTNET_EXECUTABLE dotnet REQUIRED)
+if(NOT DOTNET_ROOT)
+    get_filename_component(dotnet_real "${DOTNET_EXECUTABLE}" REALPATH)
+    get_filename_component(DOTNET_ROOT "${dotnet_real}" DIRECTORY)
+endif()
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|ARM64")
+    set(dotnet_arch arm64)
+else()
+    set(dotnet_arch x64)
+endif()
+file(GLOB nethost_headers
+    "${DOTNET_ROOT}/packs/Microsoft.NETCore.App.Host.*-${dotnet_arch}/10.*/runtimes/*/native/nethost.h")
+if(NOT nethost_headers)
+    message(FATAL_ERROR "nethost.h not found under ${DOTNET_ROOT}. Install the .NET 10 SDK or pass -DDOTNET_ROOT=...")
+endif()
+list(SORT nethost_headers COMPARE NATURAL ORDER DESCENDING)
+list(GET nethost_headers 0 nethost_header)
+get_filename_component(NETHOST_DIR "${nethost_header}" DIRECTORY)
 
 add_library(glad STATIC external/glad/src/gl.c)
 target_include_directories(glad PUBLIC external/glad/include)
 
 add_library(oskoma STATIC
     engine/src/Application.cpp
+    engine/src/Audio.cpp
+    engine/src/PhysicsWorld.cpp
+    engine/src/Scene.cpp
+    engine/src/ScriptEngine.cpp
+    engine/src/Assets.cpp
     engine/src/Camera.cpp
+    engine/src/Framebuffer.cpp
+    engine/src/MeshRenderer.cpp
+    engine/src/ModelLoader.cpp
+    engine/src/SceneSerializer.cpp
     engine/src/Input.cpp
     engine/src/Mesh.cpp
     engine/src/Shader.cpp
     engine/src/SpriteRenderer.cpp
     engine/src/Texture.cpp
 )
-target_include_directories(oskoma PUBLIC engine/include PRIVATE ${stb_SOURCE_DIR})
-target_link_libraries(oskoma PUBLIC glfw glm::glm PRIVATE glad OpenGL::GL)
+target_include_directories(oskoma PUBLIC engine/include PRIVATE
+    ${stb_SOURCE_DIR} ${miniaudio_SOURCE_DIR}
+    ${json_SOURCE_DIR}/single_include ${tinygltf_SOURCE_DIR} ${tinyobj_SOURCE_DIR})
+target_link_libraries(oskoma PUBLIC glfw glm::glm PRIVATE glad OpenGL::GL Jolt ${CMAKE_DL_LIBS})
+find_package(Threads REQUIRED)
+target_link_libraries(oskoma PRIVATE Threads::Threads)
+target_include_directories(oskoma PRIVATE "${NETHOST_DIR}")
+if(WIN32)
+    target_link_libraries(oskoma PRIVATE "${NETHOST_DIR}/nethost.lib")
+else()
+    target_link_libraries(oskoma PRIVATE "${NETHOST_DIR}/libnethost.a")
+    target_compile_definitions(oskoma PRIVATE NETHOST_USE_AS_STATIC)
+endif()
+if(WIN32)
+    # windows.h must not turn std::min and std::max into macros.
+    target_compile_definitions(oskoma PRIVATE NOMINMAX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(oskoma PRIVATE m)
+endif()
 
-add_executable(sandbox sandbox/main.cpp)
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+    ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
+target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
+    ${imgui_SOURCE_DIR}/misc/cpp ${imguizmo_SOURCE_DIR}/src)
+target_link_libraries(imgui PUBLIC glfw ${CMAKE_DL_LIBS})
+
+add_executable(sandbox sandbox/main.cpp sandbox/Editor.cpp)
+target_link_libraries(sandbox PRIVATE imgui)
+target_compile_definitions(sandbox PRIVATE
+    OSKOMA_ASSET_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/sandbox/assets"
+    OSKOMA_SCRIPT_PROJECT="${CMAKE_CURRENT_SOURCE_DIR}/sandbox/scripts/Game.csproj")
 target_link_libraries(sandbox PRIVATE oskoma)
 add_custom_command(TARGET sandbox POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/sandbox/assets" "$<TARGET_FILE_DIR:sandbox>/assets")
 
+# ---- C# assemblies ------------------------------------------------------------
+set(scripts_out "$<TARGET_FILE_DIR:sandbox>/scripts")
+add_custom_target(scripts ALL
+    COMMAND ${DOTNET_EXECUTABLE} build
+        "${CMAKE_CURRENT_SOURCE_DIR}/managed/Oskoma.ScriptCore/Oskoma.ScriptCore.csproj"
+        -c Release -o "${scripts_out}" --nologo
+    COMMAND ${DOTNET_EXECUTABLE} build
+        "${CMAKE_CURRENT_SOURCE_DIR}/sandbox/scripts/Game.csproj"
+        -c Release -o "${scripts_out}" "-p:ScriptCoreDir=${scripts_out}" --nologo
+    COMMENT "Building C# assemblies"
+    VERBATIM)
+if(WIN32)
+    add_custom_command(TARGET sandbox POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${NETHOST_DIR}/nethost.dll" "$<TARGET_FILE_DIR:sandbox>")
+    install(FILES "${NETHOST_DIR}/nethost.dll" DESTINATION . COMPONENT game)
+endif()
+
+install(DIRECTORY "$<TARGET_FILE_DIR:sandbox>/scripts" DESTINATION . COMPONENT game)
 install(TARGETS sandbox RUNTIME DESTINATION . COMPONENT game)
 install(DIRECTORY sandbox/assets DESTINATION . COMPONENT game)
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT sandbox)

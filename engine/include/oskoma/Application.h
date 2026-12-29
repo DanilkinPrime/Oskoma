@@ -31,6 +31,7 @@ protected:
     virtual void Shutdown() {}   // the OpenGL context is still alive here
 
     void Quit();
+    GLFWwindow* NativeWindow() const { return m_window; }
     void SetTitle(const std::string& title);
     void SetCursorCaptured(bool captured);
     int Width() const { return m_width; }    // window size (same units as the mouse)

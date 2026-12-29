@@ -31,10 +31,13 @@ void Camera3D::Rotate(float yawDegrees, float pitchDegrees) {
     pitch = std::clamp(pitch + pitchDegrees, -89.0f, 89.0f);   // avoid flipping
 }
 
-glm::mat4 Camera3D::ViewProjection(int width, int height) const {
+glm::mat4 Camera3D::View() const {
+    return glm::lookAt(position, position + Forward(), glm::vec3(0.0f, 1.0f, 0.0f));
+}
+
+glm::mat4 Camera3D::Projection(int width, int height) const {
     const float aspect = height > 0 ? static_cast<float>(width) / height : 1.0f;
-    return glm::perspective(glm::radians(fov), aspect, 0.1f, 100.0f)
-         * glm::lookAt(position, position + Forward(), glm::vec3(0.0f, 1.0f, 0.0f));
+    return glm::perspective(glm::radians(fov), aspect, 0.1f, 200.0f);
 }
 
 } // namespace oskoma
