@@ -29,6 +29,7 @@ void Read(const Json& json, const char* key, V& v, int count) {
 }
 
 const char* const kPhysics[] = {"none", "static", "dynamic"};
+const char* const kShapes[] = {"box", "sphere", "capsule"};
 
 } // namespace
 
@@ -37,6 +38,15 @@ std::string Scene::ToJson(bool includeView) const {
     root["version"] = 1;
     root["light"] = {{"direction", Array(light.direction, 3)}, {"color", Array(light.color, 3)},
                      {"ambient", Number(light.ambient)}};
+    root["sky"] = {{"image", sky.image}, {"top", Array(sky.top, 3)}, {"horizon", Array(sky.horizon, 3)},
+                   {"ground", Array(sky.ground, 3)}};
+    root["fog"] = {{"enabled", fog.enabled}, {"color", Array(fog.color, 3)},
+                   {"density", Number(fog.density)}, {"start", Number(fog.start)}};
+    root["shadows"] = {{"enabled", shadows.enabled}, {"strength", Number(shadows.strength)},
+                       {"distance", Number(shadows.distance)}};
+    root["post"] = {{"bloom", post.bloom}, {"threshold", Number(post.threshold)},
+                    {"intensity", Number(post.intensity)}, {"toneMapping", post.toneMapping},
+                    {"exposure", Number(post.exposure)}};
     if (includeView)
         root["camera"] = {{"position", Array(camera.position, 3)}, {"yaw", Number(camera.yaw)},
                           {"pitch", Number(camera.pitch)}, {"fov", Number(camera.fov)}};
@@ -54,9 +64,17 @@ std::string Scene::ToJson(bool includeView) const {
         if (!object->model.empty()) json["model"] = object->model;
         if (!object->sprite.empty()) json["sprite"] = object->sprite;
         if (!object->script.empty()) json["script"] = object->script;
+        if (!object->texture.empty()) {
+            json["texture"] = object->texture;
+            json["tiling"] = Number(object->tiling);
+        }
         json["color"] = Array(object->color, 4);
         json["physics"] = kPhysics[static_cast<int>(object->physics)];
         json["density"] = Number(object->density);
+        json["collider"] = kShapes[static_cast<int>(object->collider)];
+        json["restitution"] = Number(object->restitution);
+        if (object->lockRotation) json["lockRotation"] = true;
+        if (object->glow > 0.0f) json["glow"] = Number(object->glow);
         objects.push_back(std::move(json));
     }
     return root.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
@@ -67,6 +85,10 @@ bool Scene::FromJson(const std::string& text, std::string* error) {
     std::vector<std::unique_ptr<GameObject>> objects;
     std::unordered_map<std::uint64_t, GameObject*> ids;
     Light newLight;
+    Sky newSky;   // defaults if an older scene file has none
+    Fog newFog;
+    Shadows newShadows;
+    PostProcessSettings newPost;
     Camera3D newCamera = camera;
     std::uint64_t nextId = 1;
     try {
@@ -77,6 +99,34 @@ bool Scene::FromJson(const std::string& text, std::string* error) {
             Read(l, "direction", newLight.direction, 3);
             Read(l, "color", newLight.color, 3);
             newLight.ambient = l.value("ambient", newLight.ambient);
+        }
+        if (root.contains("sky")) {
+            const Json& s = root.at("sky");
+            newSky.image = s.value("image", std::string());
+            Read(s, "top", newSky.top, 3);
+            Read(s, "horizon", newSky.horizon, 3);
+            Read(s, "ground", newSky.ground, 3);
+        }
+        if (root.contains("fog")) {
+            const Json& f = root.at("fog");
+            newFog.enabled = f.value("enabled", false);
+            Read(f, "color", newFog.color, 3);
+            newFog.density = f.value("density", newFog.density);
+            newFog.start = f.value("start", newFog.start);
+        }
+        if (root.contains("shadows")) {
+            const Json& s = root.at("shadows");
+            newShadows.enabled = s.value("enabled", newShadows.enabled);
+            newShadows.strength = s.value("strength", newShadows.strength);
+            newShadows.distance = s.value("distance", newShadows.distance);
+        }
+        if (root.contains("post")) {
+            const Json& p = root.at("post");
+            newPost.bloom = p.value("bloom", newPost.bloom);
+            newPost.threshold = p.value("threshold", newPost.threshold);
+            newPost.intensity = p.value("intensity", newPost.intensity);
+            newPost.toneMapping = p.value("toneMapping", newPost.toneMapping);
+            newPost.exposure = p.value("exposure", newPost.exposure);
         }
         if (root.contains("camera")) {
             const Json& c = root.at("camera");
@@ -95,6 +145,14 @@ bool Scene::FromJson(const std::string& text, std::string* error) {
             object->model = json.value("model", std::string());
             object->sprite = json.value("sprite", std::string());
             object->script = json.value("script", std::string());
+            object->texture = json.value("texture", std::string());
+            object->tiling = json.value("tiling", 1.0f);
+            const std::string shape = json.value("collider", std::string("box"));
+            object->collider = shape == "sphere" ? ShapeType::Sphere
+                             : shape == "capsule" ? ShapeType::Capsule : ShapeType::Box;
+            object->restitution = json.value("restitution", 0.1f);
+            object->lockRotation = json.value("lockRotation", false);
+            object->glow = json.value("glow", 0.0f);
             object->density = json.value("density", 1000.0f);
             const std::string physics = json.value("physics", std::string("none"));
             object->physics = physics == "static" ? PhysicsType::Static
@@ -118,6 +176,10 @@ bool Scene::FromJson(const std::string& text, std::string* error) {
     m_ids = std::move(ids);
     m_nextId = nextId;
     light = newLight;
+    sky = newSky;
+    fog = newFog;
+    shadows = newShadows;
+    post = newPost;
     camera = newCamera;
     return true;
 }

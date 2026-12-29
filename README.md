@@ -34,6 +34,8 @@ panels that can be dragged and docked.
 | Stop button or Esc | Restore the scene as it was before Play |
 | F (during Play) | Throw a cube |
 | Arrow keys (during Play) | Move the sprite (`Player.cs`) |
+| I J K L, H (during Play) | Roll the ball, jump (`Ball.cs`) |
+| G (during Play) | Push what is in the middle of the view (`Laser.cs`) |
 
 There is no undo yet, and closing the window does not ask about unsaved changes
 (the title shows `*` when there are some).
@@ -54,6 +56,42 @@ animation, skinning, normal maps. Colliders are boxes around the model.
     engine/src/              implementation
     sandbox/                 editor, C# scripts and assets
     external/glad/           OpenGL 3.3 core loader (generated with glad2)
+
+## Sky, fog and images
+
+Click empty space in the viewport to edit them in the Inspector. They are saved
+with the scene.
+
+- **Sky:** a color gradient with a sun, or a 360 degree panorama image (2:1).
+- **Fog:** color, density and start distance. It affects 3D objects and the horizon,
+  not sprites.
+- **Images:** drop `.png` / `.jpg` files onto the window to copy them into
+  `assets/textures/`, then pick them as an object's **Texture** (with tiling) or
+  **Sprite**, or as the sky panorama. Models can be dropped too; drop an `.obj`
+  together with its `.mtl` and images. Existing files are never overwritten.
+
+## Shadows and post-processing
+
+Settings are in the Inspector when nothing is selected, and saved with the scene.
+
+- **Shadows:** one shadow map for the sun. **Area size** is how far around the view
+  gets shadows; smaller is sharper. Objects with **Glow** cast none.
+- **Bloom:** pixels brighter than **Threshold** glow. Give an object **Glow** to make
+  it a visible light source (it does not light other objects).
+- **ACES tone mapping** and **Exposure** shape the final colors. Sprites are drawn
+  afterwards and keep their exact colors.
+
+## Physics from C#
+
+Colliders are boxes, spheres or upright capsules. In scripts:
+
+| | |
+|---|---|
+| Transform | `Position`, `Rotation`, `SetEulerAngles`, `Rotate`, `LookAt`, `Forward` / `Right` / `Up`, `Scale` (read-only) |
+| Physics | `Velocity`, `AngularVelocity`, `AddImpulse`, `AddForce`, `OnCollision` |
+| World | `Physics.Raycast`, `Camera.Position`, `Camera.Forward`, `Time.DeltaTime` |
+
+A sphere collider uses the largest scale axis, so keep spheres evenly scaled.
 
 ## Objects, physics and sound
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 namespace fs = std::filesystem;
 
@@ -27,6 +28,38 @@ std::unique_ptr<Model> MakeCube() {
     return model;
 }
 
+// Sphere (middle = 0) or capsule: diameter 1, plus `middle` of straight side.
+std::unique_ptr<Model> MakeRound(float middle) {
+    constexpr int kSegments = 32, kRings = 16;
+    constexpr float kPi = 3.14159265f;
+    const auto point = [&](int ring, int segment, float lift) {
+        const float polar = kPi * ring / kRings, around = 2.0f * kPi * segment / kSegments;
+        const glm::vec3 n(std::sin(polar) * std::cos(around), std::cos(polar), -std::sin(polar) * std::sin(around));
+        return Vertex{n * 0.5f + glm::vec3(0.0f, lift, 0.0f), n,
+                      {static_cast<float>(segment) / kSegments, 1.0f - static_cast<float>(ring) / kRings}};
+    };
+    std::vector<Vertex> vertices;
+    const auto quad = [&](const Vertex& a, const Vertex& b, const Vertex& c, const Vertex& d) {
+        for (const Vertex& v : {a, b, c, a, c, d}) vertices.push_back(v);
+    };
+    for (int ring = 0; ring < kRings; ++ring) {
+        const float lift = ring < kRings / 2 ? middle * 0.5f : -middle * 0.5f;
+        for (int s = 0; s < kSegments; ++s)
+            quad(point(ring, s, lift), point(ring + 1, s, lift), point(ring + 1, s + 1, lift), point(ring, s + 1, lift));
+    }
+    if (middle > 0.0f)   // the straight side between the two halves
+        for (int s = 0; s < kSegments; ++s) {
+            const int equator = kRings / 2;
+            quad(point(equator, s, middle * 0.5f), point(equator, s, -middle * 0.5f),
+                 point(equator, s + 1, -middle * 0.5f), point(equator, s + 1, middle * 0.5f));
+        }
+    auto model = std::make_unique<Model>();
+    model->size = {1.0f, 1.0f + middle, 1.0f};
+    model->meshes.push_back(std::make_unique<Mesh>());
+    model->meshes.back()->Create(vertices);
+    return model;
+}
+
 } // namespace
 
 const Model* AssetLibrary::GetModel(const std::string& name) {
@@ -37,6 +70,10 @@ const Model* AssetLibrary::GetModel(const std::string& name) {
     std::unique_ptr<Model> model;
     if (name == "cube") {
         model = MakeCube();
+    } else if (name == "sphere") {
+        model = MakeRound(0.0f);
+    } else if (name == "capsule") {
+        model = MakeRound(1.0f);
     } else {
         model = std::make_unique<Model>();
         if (!LoadModel(m_root / fs::u8path(name), *model)) model.reset();   // remember the failure

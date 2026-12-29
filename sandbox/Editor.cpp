@@ -15,6 +15,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -49,7 +50,7 @@ std::filesystem::path Editor::ScenePath() const {
 }
 
 bool Editor::Init() {
-    if (!m_meshes.Create() || !m_sprites.Create()) return false;
+    if (!m_meshes.Create() || !m_sprites.Create() || !m_skyRenderer.Create() || !m_post.Create()) return false;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -65,7 +66,8 @@ bool Editor::Init() {
         m_hit = m_audio.Load((m_assets.Root() / "hit.wav").string());
         m_shoot = m_audio.Load((m_assets.Root() / "shoot.wav").string(), 4);
     }
-    m_scene.onImpact = [this](GameObject&, GameObject&, float speed) {
+    m_scene.onImpact = [this](GameObject& a, GameObject& b, float speed) {
+        m_scripts.Collision(a.Id(), b.Id(), speed);
         if (speed < 1.5f || m_hitCooldown > 0.0f) return;
         m_audio.Play(m_hit, std::min(speed / 10.0f, 1.0f), 0.85f + 0.3f * std::fmod(speed, 1.0f));
         m_hitCooldown = 0.04f;
@@ -89,7 +91,10 @@ void Editor::Shutdown() {
     m_audio.Shutdown();
     m_assets.Clear();
     m_viewport.Destroy();
+    m_hdr.Destroy();
+    m_post.Destroy();
     m_meshes.Destroy();
+    m_skyRenderer.Destroy();
     m_sprites.Destroy();
     if (m_imguiReady) {
         ImGui_ImplOpenGL3_Shutdown();
@@ -148,6 +153,7 @@ void Editor::ThrowCube() {
     cube.transform.scale = glm::vec3(0.5f);
     cube.physics = PhysicsType::Dynamic;
     cube.density = 4000.0f;
+    cube.glow = 3.0f;
     m_scene.AddBody(cube);
     m_scene.SetVelocity(cube, m_scene.camera.Forward() * 25.0f + glm::vec3(0.0f, 4.0f, 0.0f));
     m_audio.Play(m_shoot, 0.5f);
@@ -265,6 +271,10 @@ void Editor::DrawMenuBar() {
         if (ImGui::MenuItem("New (empty)", nullptr, false, !running)) {
             m_scene.Clear();
             m_scene.light = {};
+            m_scene.sky = {};
+            m_scene.fog = {};
+            m_scene.shadows = {};
+            m_scene.post = {};
             m_sceneName = "untitled";
             m_saved.clear();
             m_selected = 0;
@@ -282,6 +292,16 @@ void Editor::DrawMenuBar() {
         };
         if (ImGui::MenuItem("Empty")) add("Empty");
         if (ImGui::MenuItem("Cube")) add("Cube").model = "cube";
+        if (ImGui::MenuItem("Sphere")) {
+            GameObject& object = add("Sphere");
+            object.model = "sphere";
+            object.collider = oskoma::ShapeType::Sphere;
+        }
+        if (ImGui::MenuItem("Capsule")) {
+            GameObject& object = add("Capsule");
+            object.model = "capsule";
+            object.collider = oskoma::ShapeType::Capsule;
+        }
         if (ImGui::BeginMenu("Model")) {
             for (const std::string& path : m_assets.List({".glb", ".gltf", ".obj"}))
                 if (ImGui::MenuItem(path.c_str()))
@@ -289,7 +309,7 @@ void Editor::DrawMenuBar() {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Sprite")) {
-            for (const std::string& path : m_assets.List({".png", ".jpg"}))
+            for (const std::string& path : m_assets.List({".png", ".jpg", ".jpeg"}))
                 if (ImGui::MenuItem(path.c_str())) {
                     GameObject& object = add(std::filesystem::u8path(path).stem().u8string());
                     object.sprite = path;
@@ -323,16 +343,108 @@ void Editor::DrawHierarchy() {
     ImGui::End();
 }
 
+// Shown in the inspector when no object is selected.
+void Editor::DrawEnvironment() {
+    ImGui::SeparatorText("Light");
+    ImGui::DragFloat3("Direction", glm::value_ptr(m_scene.light.direction), 0.02f);
+    ImGui::ColorEdit3("Light color", glm::value_ptr(m_scene.light.color));
+    ImGui::SliderFloat("Ambient", &m_scene.light.ambient, 0.0f, 1.0f);
+
+    ImGui::SeparatorText("Sky");
+    oskoma::Sky& sky = m_scene.sky;
+    if (ImGui::BeginCombo("Panorama", sky.image.empty() ? "(gradient)" : sky.image.c_str())) {
+        if (ImGui::Selectable("(gradient)", sky.image.empty())) sky.image.clear();
+        for (const std::string& path : m_assets.List({".png", ".jpg", ".jpeg"}))
+            if (ImGui::Selectable(path.c_str(), sky.image == path)) sky.image = path;
+        ImGui::EndCombo();
+    }
+    if (sky.image.empty()) {
+        ImGui::ColorEdit3("Top", glm::value_ptr(sky.top));
+        ImGui::ColorEdit3("Horizon", glm::value_ptr(sky.horizon));
+        ImGui::ColorEdit3("Ground", glm::value_ptr(sky.ground));
+    } else {
+        DrawPreview(sky.image);
+    }
+
+    ImGui::SeparatorText("Fog");
+    oskoma::Fog& fog = m_scene.fog;
+    ImGui::Checkbox("Enabled", &fog.enabled);
+    ImGui::BeginDisabled(!fog.enabled);
+    ImGui::ColorEdit3("Fog color", glm::value_ptr(fog.color));
+    ImGui::SliderFloat("Density", &fog.density, 0.0f, 0.2f, "%.3f");
+    ImGui::DragFloat("Start distance", &fog.start, 0.2f, 0.0f, 200.0f);
+    ImGui::EndDisabled();
+
+    ImGui::SeparatorText("Shadows");
+    oskoma::Shadows& shadows = m_scene.shadows;
+    ImGui::Checkbox("Cast shadows", &shadows.enabled);
+    ImGui::SliderFloat("Strength", &shadows.strength, 0.0f, 1.0f);
+    ImGui::SliderFloat("Area size", &shadows.distance, 5.0f, 60.0f);
+
+    ImGui::SeparatorText("Post-processing");
+    oskoma::PostProcessSettings& post = m_scene.post;
+    ImGui::Checkbox("Bloom", &post.bloom);
+    ImGui::SliderFloat("Threshold", &post.threshold, 0.0f, 5.0f);
+    ImGui::SliderFloat("Intensity", &post.intensity, 0.0f, 2.0f);
+    ImGui::Checkbox("ACES tone mapping", &post.toneMapping);
+    ImGui::SliderFloat("Exposure", &post.exposure, 0.1f, 4.0f);
+
+    ImGui::SeparatorText("Camera");
+    ImGui::SliderFloat("Field of view", &m_scene.camera.fov, 20.0f, 100.0f);
+    ImGui::Spacing();
+    ImGui::TextWrapped("Drop images or models onto the window to import them.");
+}
+
+void Editor::DrawPreview(const std::string& image) {
+    const oskoma::Texture* texture = m_assets.GetTexture(image);
+    if (!texture) {
+        if (!image.empty()) ImGui::TextDisabled("Cannot load %s", image.c_str());
+        return;
+    }
+    const float longest = static_cast<float>(std::max(texture->Width(), texture->Height()));
+    const float width = std::min(ImGui::GetContentRegionAvail().x, 220.0f);
+    const ImVec2 size(width * texture->Width() / longest, width * texture->Height() / longest);
+    // Textures are stored bottom row first, so flip V.
+    ImGui::Image(static_cast<ImTextureID>(texture->Id()), size, ImVec2(0, 1), ImVec2(1, 0));
+    ImGui::Text("%d x %d", texture->Width(), texture->Height());
+}
+
+// Copies dropped files into the asset folder.
+void Editor::OnFilesDropped(const std::vector<std::string>& paths) {
+    namespace fs = std::filesystem;
+    int imported = 0, skipped = 0;
+    for (const std::string& text : paths) {
+        const fs::path source = fs::u8path(text);
+        std::string extension = source.extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const char* folder = nullptr;
+        if (extension == ".png" || extension == ".jpg" || extension == ".jpeg") folder = "textures";
+        else if (extension == ".glb" || extension == ".gltf" || extension == ".obj" || extension == ".mtl") folder = "models";
+
+        std::error_code error;
+        if (folder) {
+            const fs::path target = m_assets.Root() / folder / source.filename();
+            fs::create_directories(target.parent_path(), error);
+            // Never overwrite: an existing asset may be in use by a scene.
+            if (!error && !fs::exists(target, error) && fs::copy_file(source, target, error)) {
+                ++imported;
+                continue;
+            }
+        }
+        std::fprintf(stderr, "Not imported (unsupported, already exists or unreadable): %s\n", text.c_str());
+        ++skipped;
+    }
+    m_assets.Clear();   // retry anything that failed to load before
+    m_status = "Imported " + std::to_string(imported) + " file(s)";
+    if (skipped) m_status += ", skipped " + std::to_string(skipped) + " (see console)";
+}
+
 void Editor::DrawInspector() {
     ImGui::Begin("Inspector");
     GameObject* object = m_scene.Find(m_selected);
     if (!object) {
-        ImGui::SeparatorText("Light");
-        ImGui::DragFloat3("Direction", glm::value_ptr(m_scene.light.direction), 0.02f);
-        ImGui::ColorEdit3("Color", glm::value_ptr(m_scene.light.color));
-        ImGui::SliderFloat("Ambient", &m_scene.light.ambient, 0.0f, 1.0f);
-        ImGui::SeparatorText("Camera");
-        ImGui::SliderFloat("Field of view", &m_scene.camera.fov, 20.0f, 100.0f);
+        DrawEnvironment();
         ImGui::End();
         return;
     }
@@ -367,18 +479,32 @@ void Editor::DrawInspector() {
         ImGui::EndCombo();
     };
     std::vector<std::string> models = m_assets.List({".glb", ".gltf", ".obj"});
-    models.insert(models.begin(), "cube");
+    models.insert(models.begin(), {"cube", "sphere", "capsule"});
     combo("Model", object->model, models);
-    combo("Sprite", object->sprite, m_assets.List({".png", ".jpg"}));
+    combo("Sprite", object->sprite, m_assets.List({".png", ".jpg", ".jpeg"}));
+    if (object->sprite.empty()) {
+        combo("Texture", object->texture, m_assets.List({".png", ".jpg", ".jpeg"}));
+        if (!object->texture.empty()) ImGui::DragFloat("Tiling", &object->tiling, 0.1f, 0.1f, 100.0f);
+    }
     ImGui::ColorEdit4("Tint", glm::value_ptr(object->color));
+    if (object->sprite.empty()) ImGui::DragFloat("Glow", &object->glow, 0.05f, 0.0f, 20.0f);
+    DrawPreview(object->sprite.empty() ? object->texture : object->sprite);
 
     ImGui::SeparatorText("Behaviour");
     combo("C# script", object->script, m_scripts.ScriptNames());
     int physics = static_cast<int>(object->physics);
     if (ImGui::Combo("Physics", &physics, "None\0Static\0Dynamic\0"))
         object->physics = static_cast<PhysicsType>(physics);
-    if (object->physics == PhysicsType::Dynamic)
+    if (object->physics != PhysicsType::None) {
+        int shape = static_cast<int>(object->collider);
+        if (ImGui::Combo("Collider", &shape, "Box\0Sphere\0Capsule\0"))
+            object->collider = static_cast<oskoma::ShapeType>(shape);
+        ImGui::SliderFloat("Bounciness", &object->restitution, 0.0f, 1.0f);
+    }
+    if (object->physics == PhysicsType::Dynamic) {
         ImGui::DragFloat("Density", &object->density, 10.0f, 1.0f, 20000.0f);
+        ImGui::Checkbox("Lock rotation", &object->lockRotation);
+    }
     ImGui::Spacing();
     if (ImGui::Button("Duplicate")) DuplicateSelected();
     ImGui::SameLine();
@@ -390,13 +516,32 @@ void Editor::DrawInspector() {
 }
 
 void Editor::RenderScene(int width, int height) {
-    m_meshes.Begin(m_scene.camera.ViewProjection(width, height), m_scene.camera.position, m_scene.light);
+    const glm::mat4 view = m_scene.camera.View();
+    const glm::mat4 projection = m_scene.camera.Projection(width, height);
+
+    // Shadow pass: everything, seen from the light, around what the camera looks at.
+    const oskoma::Camera3D& camera = m_scene.camera;
+    m_meshes.BeginShadows(m_scene.light, m_scene.shadows,
+                          camera.position + camera.Forward() * m_scene.shadows.distance * 0.6f);
+    m_scene.ForEach([this](GameObject& object) {
+        const oskoma::Model* model = m_assets.GetModel(object.model);
+        if (!model || object.glow > 0.0f) return;   // light sources cast no shadow
+        const glm::mat4 matrix = object.transform.Matrix();
+        for (const auto& mesh : model->meshes) m_meshes.DrawShadow(*mesh, matrix);
+    });
+    m_meshes.EndShadows();
+
+    m_skyRenderer.Draw(view, projection, m_scene.sky, m_scene.fog, m_scene.light,
+                       m_assets.GetTexture(m_scene.sky.image));
+    m_meshes.Begin(projection * view, m_scene.camera.position, m_scene.light, m_scene.fog);
     m_scene.ForEach([this](GameObject& object) {
         const oskoma::Model* model = m_assets.GetModel(object.model);
         if (!model) return;
         const float highlight = object.Id() == m_selected && !m_scene.IsRunning() ? 0.25f : 0.0f;
         const glm::mat4 matrix = object.transform.Matrix();
-        for (const auto& mesh : model->meshes) m_meshes.Draw(*mesh, matrix, object.color, highlight);
+        const oskoma::Texture* image = m_assets.GetTexture(object.texture);
+        for (const auto& mesh : model->meshes)
+            m_meshes.Draw(*mesh, matrix, object.color, highlight, image, object.tiling, object.glow);
     });
 }
 
@@ -414,8 +559,10 @@ void Editor::DrawViewport() {
     const int width = static_cast<int>(size.x), height = static_cast<int>(size.y);
     const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;   // HiDPI
 
-    m_viewport.Bind(static_cast<int>(size.x * scale.x), static_cast<int>(size.y * scale.y));
+    const int pixelsX = static_cast<int>(size.x * scale.x), pixelsY = static_cast<int>(size.y * scale.y);
+    m_hdr.Bind(pixelsX, pixelsY);
     RenderScene(width, height);
+    m_post.Apply(m_hdr, m_scene.post, m_viewport);   // leaves m_viewport bound
     // Sprites use logical pixels, so the camera takes the unscaled size.
     m_sprites.Begin(m_scene.camera2D.ViewProjection(width, height));
     m_scene.ForEach([this](GameObject& object) {

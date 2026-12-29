@@ -14,8 +14,29 @@ internal unsafe struct NativeApi
     public delegate* unmanaged<byte*, ulong> FindByName;
     public delegate* unmanaged<ulong, Vector3*, void> GetPosition;
     public delegate* unmanaged<ulong, Vector3*, void> SetPosition;
-    public delegate* unmanaged<ulong, Vector3*, float, void> Rotate;
+    public delegate* unmanaged<ulong, float*, void> GetRotation;
+    public delegate* unmanaged<ulong, float*, void> SetRotation;
+    public delegate* unmanaged<ulong, Vector3*, void> GetScale;
     public delegate* unmanaged<ulong, void> Destroy;
+    public delegate* unmanaged<ulong, Vector3*, void> GetVelocity;
+    public delegate* unmanaged<ulong, Vector3*, void> SetVelocity;
+    public delegate* unmanaged<ulong, Vector3*, void> GetAngularVelocity;
+    public delegate* unmanaged<ulong, Vector3*, void> SetAngularVelocity;
+    public delegate* unmanaged<ulong, Vector3*, void> AddImpulse;
+    public delegate* unmanaged<ulong, float> GetGlow;
+    public delegate* unmanaged<ulong, float, void> SetGlow;
+    public delegate* unmanaged<Vector3*, Vector3*, void> GetCamera;
+    public delegate* unmanaged<Vector3*, Vector3*, float, ulong, NativeRayHit*, int> Raycast;
+}
+
+// Same layout as ScriptRayHit in C++.
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+internal struct NativeRayHit
+{
+    public ulong Id;
+    public Vector3 Point;
+    public Vector3 Normal;
+    public float Distance;
 }
 
 internal static unsafe class Native

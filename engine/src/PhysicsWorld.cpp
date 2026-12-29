@@ -6,6 +6,12 @@
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -71,6 +77,9 @@ struct Pose {
     glm::quat rotation;
 };
 
+JPH::Vec3 ToJolt(glm::vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }
+glm::vec3 ToGlm(JPH::Vec3 v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
+
 int s_worlds = 0;   // Jolt's type registry is global
 
 } // namespace
@@ -87,7 +96,14 @@ struct PhysicsWorld::Impl {
                                   std::max(1, static_cast<int>(std::thread::hardware_concurrency()) - 1)};
     JPH::PhysicsSystem system;
     std::unordered_map<BodyId, Pose> previous;
+    std::unordered_map<BodyId, bool> dynamic;
     float accumulator = 0.0f;
+
+    bool Has(BodyId id) const { return previous.count(id) != 0; }
+    bool Moves(BodyId id) const {
+        const auto found = dynamic.find(id);
+        return found != dynamic.end() && found->second;
+    }
 
     Pose Current(BodyId id) const {
         JPH::RVec3 p;
@@ -126,31 +142,44 @@ void PhysicsWorld::Shutdown() {
     }
 }
 
-BodyId PhysicsWorld::AddBox(glm::vec3 position, glm::quat rotation, glm::vec3 size, BodyType type,
-                            float density) {
+BodyId PhysicsWorld::Add(glm::vec3 position, glm::quat rotation, const BodySettings& body) {
     if (!m_impl) return kNoBody;
-    const glm::vec3 half = glm::max(size * 0.5f, glm::vec3(0.01f));
-    const float radius = std::min(0.05f, std::min({half.x, half.y, half.z}) * 0.5f);
-    const bool dynamic = type == BodyType::Dynamic;
+    const glm::vec3 half = glm::max(glm::abs(body.size) * 0.5f, glm::vec3(0.01f));
     rotation = glm::normalize(rotation);
 
-    JPH::Ref<JPH::BoxShape> shape = new JPH::BoxShape(JPH::Vec3(half.x, half.y, half.z), radius);
-    shape->SetDensity(density);
+    JPH::Ref<JPH::ConvexShape> shape;
+    const float round = std::max(half.x, half.z);
+    if (body.shape == ShapeType::Sphere) {
+        shape = new JPH::SphereShape(std::max({half.x, half.y, half.z}));
+    } else if (body.shape == ShapeType::Capsule) {
+        // Too short for a cylinder part means it is just a sphere.
+        if (half.y > round + 0.001f) shape = new JPH::CapsuleShape(half.y - round, round);
+        else shape = new JPH::SphereShape(round);
+    } else {
+        const float radius = std::min(0.05f, std::min({half.x, half.y, half.z}) * 0.5f);
+        shape = new JPH::BoxShape(ToJolt(half), radius);
+    }
+    shape->SetDensity(std::max(body.density, 1.0f));
+
+    const bool dynamic = body.type == BodyType::Dynamic;
     JPH::BodyCreationSettings settings(
-        shape,
-        JPH::RVec3(position.x, position.y, position.z),
+        shape, JPH::RVec3(position.x, position.y, position.z),
         JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w),
         dynamic ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
         dynamic ? Layers::kMoving : Layers::kStatic);
     settings.mFriction = 0.6f;
-    settings.mRestitution = 0.1f;
+    settings.mRestitution = glm::clamp(body.restitution, 0.0f, 1.0f);
     if (dynamic) settings.mMotionQuality = JPH::EMotionQuality::LinearCast;   // no tunneling
+    if (dynamic && body.lockRotation)
+        settings.mAllowedDOFs = JPH::EAllowedDOFs::TranslationX | JPH::EAllowedDOFs::TranslationY
+                              | JPH::EAllowedDOFs::TranslationZ;
 
-    const JPH::BodyID body = m_impl->system.GetBodyInterface().CreateAndAddBody(
+    const JPH::BodyID created = m_impl->system.GetBodyInterface().CreateAndAddBody(
         settings, dynamic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
-    if (body.IsInvalid()) return kNoBody;   // body limit reached
-    const BodyId id = body.GetIndexAndSequenceNumber();
+    if (created.IsInvalid()) return kNoBody;   // body limit reached
+    const BodyId id = created.GetIndexAndSequenceNumber();
     m_impl->previous[id] = {position, rotation};
+    m_impl->dynamic[id] = dynamic;
     return id;
 }
 
@@ -162,20 +191,72 @@ void PhysicsWorld::Remove(BodyId id) {
     bounds.ExpandBy(JPH::Vec3::sReplicate(0.1f));
     bodies.RemoveBody(JPH::BodyID(id));
     bodies.DestroyBody(JPH::BodyID(id));
+    m_impl->dynamic.erase(id);
     bodies.ActivateBodiesInAABox(bounds, {}, {});
 }
 
-void PhysicsWorld::SetVelocity(BodyId id, glm::vec3 velocity) {
-    if (!m_impl || !m_impl->previous.count(id)) return;
-    m_impl->system.GetBodyInterface().SetLinearVelocity(JPH::BodyID(id), JPH::Vec3(velocity.x, velocity.y, velocity.z));
+glm::vec3 PhysicsWorld::Velocity(BodyId id) const {
+    if (!m_impl || !m_impl->Moves(id)) return glm::vec3(0.0f);
+    return ToGlm(m_impl->system.GetBodyInterface().GetLinearVelocity(JPH::BodyID(id)));
 }
 
-void PhysicsWorld::SetPose(BodyId id, glm::vec3 position, glm::quat rotation) {
-    if (!m_impl || !m_impl->previous.count(id)) return;
-    m_impl->system.GetBodyInterface().SetPositionAndRotation(
-        JPH::BodyID(id), JPH::RVec3(position.x, position.y, position.z),
-        JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EActivation::Activate);
-    m_impl->previous[id] = {position, rotation};
+void PhysicsWorld::SetVelocity(BodyId id, glm::vec3 velocity) {
+    if (!m_impl || !m_impl->Moves(id)) return;
+    JPH::BodyInterface& bodies = m_impl->system.GetBodyInterface();
+    bodies.SetLinearVelocity(JPH::BodyID(id), ToJolt(velocity));
+    bodies.ActivateBody(JPH::BodyID(id));
+}
+
+glm::vec3 PhysicsWorld::AngularVelocity(BodyId id) const {
+    if (!m_impl || !m_impl->Moves(id)) return glm::vec3(0.0f);
+    return ToGlm(m_impl->system.GetBodyInterface().GetAngularVelocity(JPH::BodyID(id)));
+}
+
+void PhysicsWorld::SetAngularVelocity(BodyId id, glm::vec3 velocity) {
+    if (!m_impl || !m_impl->Moves(id)) return;
+    JPH::BodyInterface& bodies = m_impl->system.GetBodyInterface();
+    bodies.SetAngularVelocity(JPH::BodyID(id), ToJolt(velocity));
+    bodies.ActivateBody(JPH::BodyID(id));
+}
+
+void PhysicsWorld::AddImpulse(BodyId id, glm::vec3 impulse) {
+    if (!m_impl || !m_impl->Moves(id)) return;
+    m_impl->system.GetBodyInterface().AddImpulse(JPH::BodyID(id), ToJolt(impulse));
+}
+
+void PhysicsWorld::SetPosition(BodyId id, glm::vec3 position) {
+    if (!m_impl || !m_impl->Has(id)) return;
+    m_impl->system.GetBodyInterface().SetPosition(
+        JPH::BodyID(id), JPH::RVec3(position.x, position.y, position.z), JPH::EActivation::Activate);
+    m_impl->previous[id].position = position;
+}
+
+void PhysicsWorld::SetRotation(BodyId id, glm::quat rotation) {
+    if (!m_impl || !m_impl->Has(id)) return;
+    rotation = glm::normalize(rotation);
+    m_impl->system.GetBodyInterface().SetRotation(
+        JPH::BodyID(id), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EActivation::Activate);
+    m_impl->previous[id].rotation = rotation;
+}
+
+bool PhysicsWorld::Raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, RayHit& hit,
+                           BodyId ignore) const {
+    const float length = glm::length(direction);
+    if (!m_impl || !(length > 0.0f) || !(maxDistance > 0.0f)) return false;
+    const glm::vec3 unit = direction / length;
+    const JPH::RRayCast ray(JPH::RVec3(origin.x, origin.y, origin.z), ToJolt(unit * maxDistance));
+    JPH::RayCastResult result;
+    const JPH::IgnoreSingleBodyFilter filter{JPH::BodyID(ignore)};
+    if (!m_impl->system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter)) return false;
+
+    const JPH::BodyLockRead lock(m_impl->system.GetBodyLockInterface(), result.mBodyID);
+    if (!lock.Succeeded()) return false;
+    const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
+    hit.body = result.mBodyID.GetIndexAndSequenceNumber();
+    hit.point = {static_cast<float>(point.GetX()), static_cast<float>(point.GetY()), static_cast<float>(point.GetZ())};
+    hit.normal = ToGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
+    hit.distance = result.mFraction * maxDistance;
+    return true;
 }
 
 void PhysicsWorld::Step(float deltaTime) {

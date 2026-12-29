@@ -81,6 +81,7 @@ add_library(oskoma STATIC
     engine/src/Application.cpp
     engine/src/Audio.cpp
     engine/src/PhysicsWorld.cpp
+    engine/src/PostProcess.cpp
     engine/src/Scene.cpp
     engine/src/ScriptEngine.cpp
     engine/src/Assets.cpp
@@ -89,6 +90,7 @@ add_library(oskoma STATIC
     engine/src/MeshRenderer.cpp
     engine/src/ModelLoader.cpp
     engine/src/SceneSerializer.cpp
+    engine/src/SkyRenderer.cpp
     engine/src/Input.cpp
     engine/src/Mesh.cpp
     engine/src/Shader.cpp

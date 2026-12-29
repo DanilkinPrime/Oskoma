@@ -40,9 +40,15 @@ public:
     std::string script;   // C# class, e.g. "Sandbox.Player"
     std::string model;    // "cube" or a .glb/.gltf/.obj asset
     std::string sprite;   // image asset
+    std::string texture;  // image put on the 3D model
+    float tiling = 1.0f;  // how often the texture repeats
     glm::vec4 color{1.0f};
     PhysicsType physics = PhysicsType::None;
     float density = 1000.0f;   // kg per cubic meter
+    ShapeType collider = ShapeType::Box;
+    float restitution = 0.1f;
+    bool lockRotation = false;
+    float glow = 0.0f;         // emitted light; above 0 it blooms
     Transform transform;
 
 private:

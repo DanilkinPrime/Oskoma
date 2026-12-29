@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -28,6 +29,8 @@ protected:
     virtual bool Init() { return true; }
     virtual void Update(float deltaTime) { (void)deltaTime; }
     virtual void Render() {}
+    // Files dragged from the desktop onto the window (UTF-8 paths).
+    virtual void OnFilesDropped(const std::vector<std::string>& paths) { (void)paths; }
     virtual void Shutdown() {}   // the OpenGL context is still alive here
 
     void Quit();

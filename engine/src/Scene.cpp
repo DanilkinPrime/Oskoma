@@ -58,21 +58,46 @@ void Scene::Stop() {
 void Scene::AddBody(GameObject& object) {
     if (!m_running || object.physics == PhysicsType::None || object.m_body != kNoBody) return;
     const Transform& t = object.transform;
-    const glm::vec3 size = glm::abs(t.scale) * (colliderSize ? colliderSize(object) : glm::vec3(1.0f));
-    object.m_body = m_physics.AddBox(t.position, t.rotation, size,
-        object.physics == PhysicsType::Static ? BodyType::Static : BodyType::Dynamic,
-        std::max(object.density, 1.0f));
+    BodySettings settings;
+    settings.shape = object.collider;
+    settings.type = object.physics == PhysicsType::Static ? BodyType::Static : BodyType::Dynamic;
+    settings.size = glm::abs(t.scale) * (colliderSize ? colliderSize(object) : glm::vec3(1.0f));
+    settings.density = object.density;
+    settings.restitution = object.restitution;
+    settings.lockRotation = object.lockRotation;
+    object.m_body = m_physics.Add(t.position, t.rotation, settings);
     if (object.m_body != kNoBody) m_bodies[object.m_body] = &object;
 }
 
-void Scene::SetVelocity(GameObject& object, glm::vec3 velocity) {
-    m_physics.SetVelocity(object.m_body, velocity);
+glm::vec3 Scene::Velocity(const GameObject& object) const { return m_physics.Velocity(object.m_body); }
+void Scene::SetVelocity(GameObject& object, glm::vec3 velocity) { m_physics.SetVelocity(object.m_body, velocity); }
+glm::vec3 Scene::AngularVelocity(const GameObject& object) const { return m_physics.AngularVelocity(object.m_body); }
+void Scene::SetAngularVelocity(GameObject& object, glm::vec3 velocity) {
+    m_physics.SetAngularVelocity(object.m_body, velocity);
+}
+void Scene::AddImpulse(GameObject& object, glm::vec3 impulse) { m_physics.AddImpulse(object.m_body, impulse); }
+
+GameObject* Scene::Raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, RayHit& hit,
+                           const GameObject* ignore) const {
+    if (!m_physics.Raycast(origin, direction, maxDistance, hit, ignore ? ignore->m_body : kNoBody))
+        return nullptr;
+    const auto found = m_bodies.find(hit.body);
+    return found != m_bodies.end() && !found->second->IsDestroyed() ? found->second : nullptr;
+}
+
+void Scene::SetPosition(GameObject& object, glm::vec3 position) {
+    object.transform.position = position;
+    m_physics.SetPosition(object.m_body, position);
+}
+
+void Scene::SetRotation(GameObject& object, glm::quat rotation) {
+    object.transform.rotation = glm::normalize(rotation);
+    m_physics.SetRotation(object.m_body, object.transform.rotation);
 }
 
 void Scene::SetPose(GameObject& object, glm::vec3 position, glm::quat rotation) {
-    object.transform.position = position;
-    object.transform.rotation = glm::normalize(rotation);
-    if (object.m_body != kNoBody) m_physics.SetPose(object.m_body, position, object.transform.rotation);
+    SetPosition(object, position);
+    SetRotation(object, rotation);
 }
 
 void Scene::Update(float deltaTime) {

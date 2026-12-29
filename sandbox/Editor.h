@@ -4,8 +4,10 @@
 #include <oskoma/Audio.h>
 #include <oskoma/Framebuffer.h>
 #include <oskoma/MeshRenderer.h>
+#include <oskoma/PostProcess.h>
 #include <oskoma/Scene.h>
 #include <oskoma/ScriptEngine.h>
+#include <oskoma/SkyRenderer.h>
 #include <oskoma/SpriteRenderer.h>
 
 #include <filesystem>
@@ -20,6 +22,7 @@ protected:
     void Update(float deltaTime) override;
     void Render() override;
     void Shutdown() override;
+    void OnFilesDropped(const std::vector<std::string>& paths) override;
 
 private:
     void Play();
@@ -33,6 +36,8 @@ private:
     void DrawMenuBar();
     void DrawHierarchy();
     void DrawInspector();
+    void DrawEnvironment();
+    void DrawPreview(const std::string& image);
     void DrawViewport();
     void RenderScene(int width, int height);
     void Pick(glm::vec2 mouse, glm::vec2 size);
@@ -43,8 +48,11 @@ private:
     oskoma::Scene m_scene;
     oskoma::ScriptEngine m_scripts;
     oskoma::MeshRenderer m_meshes;
+    oskoma::SkyRenderer m_skyRenderer;
     oskoma::SpriteRenderer m_sprites;
-    oskoma::Framebuffer m_viewport;
+    oskoma::Framebuffer m_hdr{true};   // the 3D scene, linear
+    oskoma::Framebuffer m_viewport;    // after post-processing, with sprites
+    oskoma::PostProcess m_post;
     oskoma::Audio m_audio;
     oskoma::Audio::SoundId m_hit = -1, m_shoot = -1;
 

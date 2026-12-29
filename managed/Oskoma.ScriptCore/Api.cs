@@ -9,6 +9,8 @@ public abstract class Script
 
     public virtual void OnCreate() { }
     public virtual void OnUpdate(float deltaTime) { }
+    /// <summary>A physics body touched this one. speed is in meters per second.</summary>
+    public virtual void OnCollision(GameObject other, float speed) { }
 }
 
 /// <summary>A handle to an object that lives in C++.</summary>
@@ -25,8 +27,82 @@ public sealed unsafe class GameObject
         set => Native.Api.SetPosition(_id, &value);
     }
 
-    public void Rotate(Vector3 axis, float degrees) => Native.Api.Rotate(_id, &axis, degrees);
+    public Quaternion Rotation
+    {
+        get
+        {
+            float* q = stackalloc float[4];
+            Native.Api.GetRotation(_id, q);
+            return new Quaternion(q[0], q[1], q[2], q[3]);
+        }
+        set
+        {
+            float* q = stackalloc float[4] { value.X, value.Y, value.Z, value.W };
+            Native.Api.SetRotation(_id, q);
+        }
+    }
+
+    /// <summary>Size. Read-only: colliders are built when Play starts.</summary>
+    public Vector3 Scale { get { Vector3 value; Native.Api.GetScale(_id, &value); return value; } }
+
+    public Vector3 Forward => Vector3.Transform(-Vector3.UnitZ, Rotation);
+    public Vector3 Right => Vector3.Transform(Vector3.UnitX, Rotation);
+    public Vector3 Up => Vector3.Transform(Vector3.UnitY, Rotation);
+
+    /// <summary>Turns around a world axis.</summary>
+    public void Rotate(Vector3 axis, float degrees)
+    {
+        if (axis == Vector3.Zero) return;
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), degrees * MathF.PI / 180);
+        Rotation = Quaternion.Normalize(turn * Rotation);
+    }
+
+    /// <summary>Sets angles in degrees: x = pitch, y = yaw, z = roll.</summary>
+    public void SetEulerAngles(Vector3 degrees)
+    {
+        Vector3 r = degrees * (MathF.PI / 180);
+        Rotation = Quaternion.CreateFromYawPitchRoll(r.Y, r.X, r.Z);
+    }
+
+    /// <summary>Points Forward at a world position.</summary>
+    public void LookAt(Vector3 target)
+    {
+        Vector3 offset = target - Position;
+        if (offset == Vector3.Zero) return;
+        Vector3 d = Vector3.Normalize(offset);
+        Rotation = Quaternion.CreateFromYawPitchRoll(
+            MathF.Atan2(-d.X, -d.Z), MathF.Asin(Math.Clamp(d.Y, -1, 1)), 0);
+    }
+
+    // Physics: only dynamic bodies move.
+    public Vector3 Velocity
+    {
+        get { Vector3 value; Native.Api.GetVelocity(_id, &value); return value; }
+        set => Native.Api.SetVelocity(_id, &value);
+    }
+
+    /// <summary>Radians per second around each world axis.</summary>
+    public Vector3 AngularVelocity
+    {
+        get { Vector3 value; Native.Api.GetAngularVelocity(_id, &value); return value; }
+        set => Native.Api.SetAngularVelocity(_id, &value);
+    }
+
+    /// <summary>A sudden push, in kg m/s.</summary>
+    public void AddImpulse(Vector3 impulse) => Native.Api.AddImpulse(_id, &impulse);
+
+    /// <summary>A continuous push in newtons; call it in every OnUpdate while it acts.</summary>
+    public void AddForce(Vector3 force) => AddImpulse(force * Time.DeltaTime);
+
+    /// <summary>Emitted light. Above 0 the object blooms.</summary>
+    public float Glow
+    {
+        get => Native.Api.GetGlow(_id);
+        set => Native.Api.SetGlow(_id, value);
+    }
+
     public void Destroy() => Native.Api.Destroy(_id);
+    internal ulong Id => _id;
 
     public static GameObject? Find(string name)
     {
@@ -52,6 +128,37 @@ public static unsafe class Input
 {
     public static bool IsKeyDown(Key key) => Native.Api.IsKeyDown((int)key) != 0;
     public static bool WasKeyPressed(Key key) => Native.Api.WasKeyPressed((int)key) != 0;
+}
+
+public static class Time
+{
+    public static float DeltaTime { get; internal set; }
+}
+
+public readonly record struct RaycastHit(GameObject GameObject, Vector3 Point, Vector3 Normal, float Distance);
+
+public static unsafe class Physics
+{
+    /// <summary>Finds the closest collider along a ray. Only works during Play.</summary>
+    public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance,
+                               out RaycastHit hit, GameObject? ignore = null)
+    {
+        NativeRayHit native;
+        if (Native.Api.Raycast(&origin, &direction, maxDistance, ignore?.Id ?? 0, &native) == 0)
+        {
+            hit = default;
+            return false;
+        }
+        hit = new RaycastHit(new GameObject(native.Id), native.Point, native.Normal, native.Distance);
+        return true;
+    }
+}
+
+/// <summary>The viewport camera.</summary>
+public static unsafe class Camera
+{
+    public static Vector3 Position { get { Vector3 p, f; Native.Api.GetCamera(&p, &f); return p; } }
+    public static Vector3 Forward { get { Vector3 p, f; Native.Api.GetCamera(&p, &f); return f; } }
 }
 
 public static unsafe class Log

@@ -1,5 +1,6 @@
 #pragma once
 #include "oskoma/Camera.h"
+#include "oskoma/Environment.h"
 #include "oskoma/GameObject.h"
 #include "oskoma/Light.h"
 
@@ -17,6 +18,10 @@ namespace oskoma {
 class Scene {
 public:
     Light light;
+    Sky sky;
+    Fog fog;
+    Shadows shadows;
+    PostProcessSettings post;
     Camera3D camera;
     Camera2D camera2D;
 
@@ -50,7 +55,18 @@ public:
     void Stop();
     bool IsRunning() const { return m_running; }
     void AddBody(GameObject& object);   // for objects spawned while running
+    // Physics. These do nothing for objects without a body.
+    glm::vec3 Velocity(const GameObject& object) const;
     void SetVelocity(GameObject& object, glm::vec3 velocity);
+    glm::vec3 AngularVelocity(const GameObject& object) const;
+    void SetAngularVelocity(GameObject& object, glm::vec3 radiansPerSecond);
+    void AddImpulse(GameObject& object, glm::vec3 impulse);
+    // Returns the object hit, or nullptr. Works only while running.
+    GameObject* Raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, RayHit& hit,
+                        const GameObject* ignore = nullptr) const;
+    // Teleport: these move the collider too.
+    void SetPosition(GameObject& object, glm::vec3 position);
+    void SetRotation(GameObject& object, glm::quat rotation);
     void SetPose(GameObject& object, glm::vec3 position, glm::quat rotation);
     void Update(float deltaTime);
 

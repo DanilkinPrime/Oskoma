@@ -12,6 +12,25 @@ using BodyId = std::uint32_t;
 constexpr BodyId kNoBody = 0xffffffffu;
 
 enum class BodyType { Static, Dynamic };
+// size = full extents. Sphere: diameter is the largest axis. Capsule: upright,
+// diameter is the larger of x and z, total height is y.
+enum class ShapeType { Box, Sphere, Capsule };
+
+struct BodySettings {
+    ShapeType shape = ShapeType::Box;
+    BodyType type = BodyType::Dynamic;
+    glm::vec3 size{1.0f};
+    float density = 1000.0f;       // kg per cubic meter
+    float restitution = 0.1f;      // bounciness, 0..1
+    bool lockRotation = false;     // for characters that must stay upright
+};
+
+struct RayHit {
+    BodyId body = kNoBody;
+    glm::vec3 point{0.0f};
+    glm::vec3 normal{0.0f};
+    float distance = 0.0f;
+};
 
 struct Contact {
     BodyId a, b;
@@ -29,11 +48,19 @@ public:
     bool Init();
     void Shutdown();
 
-    BodyId AddBox(glm::vec3 position, glm::quat rotation, glm::vec3 size, BodyType type,
-                  float density = 1000.0f);   // kg per cubic meter
+    BodyId Add(glm::vec3 position, glm::quat rotation, const BodySettings& settings);
     void Remove(BodyId id);
+    // The calls below ignore static bodies where movement makes no sense.
+    glm::vec3 Velocity(BodyId id) const;
     void SetVelocity(BodyId id, glm::vec3 velocity);
-    void SetPose(BodyId id, glm::vec3 position, glm::quat rotation);   // teleport
+    glm::vec3 AngularVelocity(BodyId id) const;
+    void SetAngularVelocity(BodyId id, glm::vec3 radiansPerSecond);
+    void AddImpulse(BodyId id, glm::vec3 impulse);              // kg m/s
+    void SetPosition(BodyId id, glm::vec3 position);            // teleport
+    void SetRotation(BodyId id, glm::quat rotation);
+    // Closest body along the ray. `direction` need not be normalized.
+    bool Raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, RayHit& hit,
+                 BodyId ignore = kNoBody) const;
 
     void Step(float deltaTime);   // runs fixed 60 Hz steps
     // Pose blended between the last two steps, so motion is smooth at any frame rate.

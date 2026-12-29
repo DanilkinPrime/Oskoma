@@ -115,11 +115,28 @@ public static unsafe class ScriptHost
     [UnmanagedCallersOnly]
     public static void Update(float deltaTime)
     {
+        Time.DeltaTime = deltaTime;
         for (int i = Scripts.Count - 1; i >= 0; --i)
         {
             var (target, script) = Scripts[i];
             if (!target.Exists) { Scripts.RemoveAt(i); continue; }
             try { script.OnUpdate(deltaTime); }
+            catch (Exception e)
+            {
+                Log.Info($"{script.GetType().Name} disabled: {e}");
+                Scripts.RemoveAt(i);
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    public static void Collision(ulong a, ulong b, float speed)
+    {
+        for (int i = Scripts.Count - 1; i >= 0; --i)
+        {
+            var (target, script) = Scripts[i];
+            if (target.Id != a && target.Id != b) continue;
+            try { script.OnCollision(new GameObject(target.Id == a ? b : a), speed); }
             catch (Exception e)
             {
                 Log.Info($"{script.GetType().Name} disabled: {e}");

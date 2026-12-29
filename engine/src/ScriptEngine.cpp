@@ -64,17 +64,82 @@ void GetPosition(std::uint64_t id, glm::vec3* out) {
 }
 void SetPosition(std::uint64_t id, const glm::vec3* value) {
     Scene* scene = nullptr;
-    if (GameObject* object = FindObject(id, &scene)) scene->SetPose(*object, *value, object->transform.rotation);
+    if (GameObject* object = FindObject(id, &scene)) scene->SetPosition(*object, *value);
 }
-void Rotate(std::uint64_t id, const glm::vec3* axis, float degrees) {
+// Quaternions cross the boundary as x, y, z, w (System.Numerics order).
+void GetRotation(std::uint64_t id, float* out) {
+    const GameObject* object = FindObject(id);
+    const glm::quat q = object ? object->transform.rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    out[0] = q.x; out[1] = q.y; out[2] = q.z; out[3] = q.w;
+}
+void SetRotation(std::uint64_t id, const float* value) {
     Scene* scene = nullptr;
-    GameObject* object = FindObject(id, &scene);
-    if (!object || glm::length(*axis) == 0.0f) return;
-    const glm::quat turn = glm::angleAxis(glm::radians(degrees), glm::normalize(*axis));
-    scene->SetPose(*object, object->transform.position, turn * object->transform.rotation);
+    const glm::quat q(value[3], value[0], value[1], value[2]);
+    if (glm::dot(q, q) < 1e-6f) return;
+    if (GameObject* object = FindObject(id, &scene)) scene->SetRotation(*object, q);
+}
+void GetScale(std::uint64_t id, glm::vec3* out) {
+    const GameObject* object = FindObject(id);
+    *out = object ? object->transform.scale : glm::vec3(1.0f);
 }
 void DestroyObject(std::uint64_t id) {
     if (GameObject* object = FindObject(id)) object->Destroy();
+}
+void GetVelocity(std::uint64_t id, glm::vec3* out) {
+    Scene* scene = nullptr;
+    const GameObject* object = FindObject(id, &scene);
+    *out = object ? scene->Velocity(*object) : glm::vec3(0.0f);
+}
+void SetVelocity(std::uint64_t id, const glm::vec3* value) {
+    Scene* scene = nullptr;
+    if (GameObject* object = FindObject(id, &scene)) scene->SetVelocity(*object, *value);
+}
+void GetAngularVelocity(std::uint64_t id, glm::vec3* out) {
+    Scene* scene = nullptr;
+    const GameObject* object = FindObject(id, &scene);
+    *out = object ? scene->AngularVelocity(*object) : glm::vec3(0.0f);
+}
+void SetAngularVelocity(std::uint64_t id, const glm::vec3* value) {
+    Scene* scene = nullptr;
+    if (GameObject* object = FindObject(id, &scene)) scene->SetAngularVelocity(*object, *value);
+}
+void AddImpulse(std::uint64_t id, const glm::vec3* value) {
+    Scene* scene = nullptr;
+    if (GameObject* object = FindObject(id, &scene)) scene->AddImpulse(*object, *value);
+}
+float GetGlow(std::uint64_t id) {
+    const GameObject* object = FindObject(id);
+    return object ? object->glow : 0.0f;
+}
+void SetGlow(std::uint64_t id, float value) {
+    if (GameObject* object = FindObject(id)) object->glow = std::max(value, 0.0f);
+}
+void GetCamera(glm::vec3* position, glm::vec3* forward) {
+    const Camera3D camera = s_scenes.empty() ? Camera3D{} : s_scenes.front()->camera;
+    *position = camera.position;
+    *forward = camera.Forward();
+}
+
+// Matches the C# NativeRayHit struct.
+struct ScriptRayHit {
+    std::uint64_t id;
+    glm::vec3 point;
+    glm::vec3 normal;
+    float distance;
+};
+int Raycast(const glm::vec3* origin, const glm::vec3* direction, float maxDistance, std::uint64_t ignore,
+            ScriptRayHit* out) {
+    float nearest = maxDistance;
+    int found = 0;
+    for (Scene* scene : s_scenes) {
+        RayHit hit;
+        if (GameObject* object = scene->Raycast(*origin, *direction, nearest, hit, scene->Find(ignore))) {
+            *out = {object->Id(), hit.point, hit.normal, hit.distance};
+            nearest = hit.distance;
+            found = 1;
+        }
+    }
+    return found;
 }
 
 struct NativeApi {
@@ -85,8 +150,19 @@ struct NativeApi {
     decltype(&FindByName) findByName = &FindByName;
     decltype(&GetPosition) getPosition = &GetPosition;
     decltype(&SetPosition) setPosition = &SetPosition;
-    decltype(&Rotate) rotate = &Rotate;
+    decltype(&GetRotation) getRotation = &GetRotation;
+    decltype(&SetRotation) setRotation = &SetRotation;
+    decltype(&GetScale) getScale = &GetScale;
     decltype(&DestroyObject) destroy = &DestroyObject;
+    decltype(&GetVelocity) getVelocity = &GetVelocity;
+    decltype(&SetVelocity) setVelocity = &SetVelocity;
+    decltype(&GetAngularVelocity) getAngularVelocity = &GetAngularVelocity;
+    decltype(&SetAngularVelocity) setAngularVelocity = &SetAngularVelocity;
+    decltype(&AddImpulse) addImpulse = &AddImpulse;
+    decltype(&GetGlow) getGlow = &GetGlow;
+    decltype(&SetGlow) setGlow = &SetGlow;
+    decltype(&GetCamera) getCamera = &GetCamera;
+    decltype(&Raycast) raycast = &Raycast;
 };
 
 // ---- Entry points: C++ -> C# ---------------------------------------------------
@@ -99,6 +175,7 @@ struct Managed {
     int (CORECLR_DELEGATE_CALLTYPE* call)(const char*, const char*) = nullptr;
     void (CORECLR_DELEGATE_CALLTYPE* clear)() = nullptr;
     int (CORECLR_DELEGATE_CALLTYPE* list)(char*, int) = nullptr;
+    void (CORECLR_DELEGATE_CALLTYPE* collision)(std::uint64_t, std::uint64_t, float) = nullptr;
 };
 
 void* LoadLib(const char_t* path) {
@@ -234,7 +311,7 @@ bool ScriptEngine::Init(const ScriptConfig& config) {
     if (!bind(m.init, OSKOMA_STR("Init")) || !bind(m.load, OSKOMA_STR("Load"))
         || !bind(m.unload, OSKOMA_STR("Unload")) || !bind(m.create, OSKOMA_STR("Create"))
         || !bind(m.update, OSKOMA_STR("Update")) || !bind(m.call, OSKOMA_STR("Call"))
-        || !bind(m.clear, OSKOMA_STR("Clear")) || !bind(m.list, OSKOMA_STR("ListScripts"))) {
+        || !bind(m.collision, OSKOMA_STR("Collision")) || !bind(m.clear, OSKOMA_STR("Clear")) || !bind(m.list, OSKOMA_STR("ListScripts"))) {
         std::fprintf(stderr, "[Scripts] Oskoma.ScriptCore.dll does not match the engine\n");
         return false;
     }
@@ -281,6 +358,10 @@ void ScriptEngine::Update(float deltaTime, bool running) {
                 s.managed.create(object.Id(), object.script.c_str());   // calls OnCreate
         });
     s.managed.update(deltaTime);                                        // calls OnUpdate
+}
+
+void ScriptEngine::Collision(std::uint64_t a, std::uint64_t b, float speed) {
+    if (m_impl->loaded) m_impl->managed.collision(a, b, speed);
 }
 
 void ScriptEngine::ResetScripts() {

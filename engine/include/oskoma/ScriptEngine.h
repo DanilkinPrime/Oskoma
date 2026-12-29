@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -28,6 +29,7 @@ public:
     bool Init(const ScriptConfig& config);
     // Hot reload always; OnCreate for new objects and OnUpdate only if running.
     void Update(float deltaTime, bool running);
+    void Collision(std::uint64_t a, std::uint64_t b, float speed);   // calls OnCollision
     void ResetScripts();           // drop all script instances
     const std::vector<std::string>& ScriptNames() const;   // Script classes in Game.dll
     void Shutdown();

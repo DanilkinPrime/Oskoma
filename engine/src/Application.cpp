@@ -36,6 +36,11 @@ bool Application::CreateMainWindow() {
     }
     glfwSwapInterval(m_config.vsync ? 1 : 0);
     Input::Attach(m_window);
+    glfwSetWindowUserPointer(m_window, this);
+    glfwSetDropCallback(m_window, [](GLFWwindow* window, int count, const char** paths) {
+        static_cast<Application*>(glfwGetWindowUserPointer(window))
+            ->OnFilesDropped(std::vector<std::string>(paths, paths + count));
+    });
     return true;
 }
 
