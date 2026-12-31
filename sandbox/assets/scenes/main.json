@@ -900,6 +900,159 @@
         1
       ],
       "physics": "none"
+    },
+    {
+      "name": "Hud bar",
+      "position": [
+        16,
+        16,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        620,
+        84,
+        1
+      ],
+      "color": [
+        0.06,
+        0.08,
+        0.12,
+        0.7
+      ],
+      "ui": {
+        "type": "panel",
+        "anchor": 0,
+        "text": "",
+        "fontSize": 24,
+        "textColor": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "id": 30
+    },
+    {
+      "name": "Hint",
+      "position": [
+        32,
+        24,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        590,
+        32,
+        1
+      ],
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "ui": {
+        "type": "text",
+        "anchor": 0,
+        "text": "IJKL roll, H jump, G push, arrows move",
+        "fontSize": 20,
+        "textColor": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "id": 31
+    },
+    {
+      "name": "Hits",
+      "position": [
+        32,
+        60,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        590,
+        32,
+        1
+      ],
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "ui": {
+        "type": "text",
+        "anchor": 0,
+        "text": "Ball hits: 0",
+        "fontSize": 20,
+        "textColor": [
+          1,
+          0.85,
+          0.4,
+          1
+        ]
+      },
+      "id": 32
+    },
+    {
+      "name": "Menu button",
+      "position": [
+        -16,
+        16,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        140,
+        48,
+        1
+      ],
+      "color": [
+        0.2,
+        0.45,
+        0.85,
+        1
+      ],
+      "ui": {
+        "type": "button",
+        "anchor": 2,
+        "text": "Menu",
+        "fontSize": 22,
+        "textColor": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "script": "Sandbox.MenuButton",
+      "id": 33
     }
   ],
   "shadows": {

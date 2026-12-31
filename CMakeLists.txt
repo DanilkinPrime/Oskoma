@@ -87,6 +87,7 @@ add_library(oskoma STATIC
     engine/src/Assets.cpp
     engine/src/Camera.cpp
     engine/src/Framebuffer.cpp
+    engine/src/GameConfig.cpp
     engine/src/MeshRenderer.cpp
     engine/src/ModelLoader.cpp
     engine/src/SceneSerializer.cpp
@@ -131,8 +132,34 @@ target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
     ${imgui_SOURCE_DIR}/misc/cpp ${imguizmo_SOURCE_DIR}/src)
 target_link_libraries(imgui PUBLIC glfw ${CMAKE_DL_LIBS})
 
-add_executable(sandbox sandbox/main.cpp sandbox/Editor.cpp)
-target_link_libraries(sandbox PRIVATE imgui)
+add_library(runtime STATIC sandbox/Runtime.cpp)
+target_include_directories(runtime PUBLIC sandbox)
+target_link_libraries(runtime PUBLIC oskoma imgui)
+
+add_executable(sandbox sandbox/main.cpp sandbox/Editor.cpp)      # the editor
+target_link_libraries(sandbox PRIVATE runtime)
+
+# The exported game. Its file name comes from the title in assets/game.json.
+set(game_json "${CMAKE_CURRENT_SOURCE_DIR}/sandbox/assets/game.json")
+set(game_name "")
+if(EXISTS "${game_json}")
+    file(READ "${game_json}" game_text)
+    string(JSON game_name ERROR_VARIABLE game_error GET "${game_text}" title)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${game_json}")
+endif()
+string(REGEX REPLACE "[^A-Za-z0-9_-]" "" game_name "${game_name}")
+string(TOLOWER "${game_name}" game_lower)
+if(game_lower MATCHES "^(|sandbox|scripts|assets|dotnet|notfound)$" OR game_lower MATCHES "notfound$")
+    set(game_name "Game")
+endif()
+add_executable(player sandbox/Player.cpp)
+target_link_libraries(player PRIVATE runtime)
+set_target_properties(player PROPERTIES OUTPUT_NAME "${game_name}")
+if(MSVC)
+    # No console window behind the game.
+    set_target_properties(player PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_link_options(player PRIVATE /ENTRY:mainCRTStartup)
+endif()
 target_compile_definitions(sandbox PRIVATE
     OSKOMA_ASSET_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/sandbox/assets"
     OSKOMA_SCRIPT_PROJECT="${CMAKE_CURRENT_SOURCE_DIR}/sandbox/scripts/Game.csproj")
@@ -158,7 +185,27 @@ if(WIN32)
     install(FILES "${NETHOST_DIR}/nethost.dll" DESTINATION . COMPONENT game)
 endif()
 
-install(DIRECTORY "$<TARGET_FILE_DIR:sandbox>/scripts" DESTINATION . COMPONENT game)
-install(TARGETS sandbox RUNTIME DESTINATION . COMPONENT game)
-install(DIRECTORY sandbox/assets DESTINATION . COMPONENT game)
+install(DIRECTORY "$<TARGET_FILE_DIR:sandbox>/scripts" DESTINATION . COMPONENT game PATTERN "*.pdb" EXCLUDE)
+install(TARGETS player RUNTIME DESTINATION . COMPONENT game)
+install(DIRECTORY sandbox/assets DESTINATION . COMPONENT game PATTERN "*.tmp" EXCLUDE)
+
+# Put a private copy of the .NET runtime into the export, so players install nothing.
+option(OSKOMA_BUNDLE_DOTNET "Ship the .NET runtime with the exported game" ON)
+if(OSKOMA_BUNDLE_DOTNET)
+    foreach(part host/fxr shared/Microsoft.NETCore.App)
+        file(GLOB versions RELATIVE "${DOTNET_ROOT}/${part}" "${DOTNET_ROOT}/${part}/10.*")
+        if(NOT versions)
+            message(FATAL_ERROR "No .NET 10 runtime in ${DOTNET_ROOT}/${part}")
+        endif()
+        list(SORT versions COMPARE NATURAL)
+        list(GET versions -1 latest)
+        install(DIRECTORY "${DOTNET_ROOT}/${part}/${latest}" DESTINATION "dotnet/${part}"
+                USE_SOURCE_PERMISSIONS COMPONENT game)
+    endforeach()
+    foreach(notice LICENSE.txt ThirdPartyNotices.txt)
+        if(EXISTS "${DOTNET_ROOT}/${notice}")
+            install(FILES "${DOTNET_ROOT}/${notice}" DESTINATION dotnet COMPONENT game)
+        endif()
+    endforeach()
+endif()
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT sandbox)

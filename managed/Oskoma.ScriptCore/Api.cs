@@ -11,6 +11,8 @@ public abstract class Script
     public virtual void OnUpdate(float deltaTime) { }
     /// <summary>A physics body touched this one. speed is in meters per second.</summary>
     public virtual void OnCollision(GameObject other, float speed) { }
+    /// <summary>This object is a UI button and was clicked.</summary>
+    public virtual void OnClick() { }
 }
 
 /// <summary>A handle to an object that lives in C++.</summary>
@@ -102,6 +104,27 @@ public sealed unsafe class GameObject
     }
 
     public void Destroy() => Native.Api.Destroy(_id);
+
+    public bool Visible
+    {
+        get => Native.Api.GetVisible(_id) != 0;
+        set => Native.Api.SetVisible(_id, value ? 1 : 0);
+    }
+
+    /// <summary>The label of a UI text or button.</summary>
+    public string Text
+    {
+        get
+        {
+            var buffer = new byte[Native.Api.GetText(_id, null, 0) + 1];
+            fixed (byte* p = buffer) Native.Api.GetText(_id, p, buffer.Length);
+            return System.Text.Encoding.UTF8.GetString(buffer, 0, buffer.Length - 1);
+        }
+        set
+        {
+            fixed (byte* p = Native.Utf8(value)) Native.Api.SetText(_id, p);
+        }
+    }
     internal ulong Id => _id;
 
     public static GameObject? Find(string name)
@@ -154,11 +177,28 @@ public static unsafe class Physics
     }
 }
 
-/// <summary>The viewport camera.</summary>
+/// <summary>The game camera.</summary>
 public static unsafe class Camera
 {
-    public static Vector3 Position { get { Vector3 p, f; Native.Api.GetCamera(&p, &f); return p; } }
+    public static Vector3 Position
+    {
+        get { Vector3 p, f; Native.Api.GetCamera(&p, &f); return p; }
+        set => Native.Api.SetCameraPosition(&value);
+    }
     public static Vector3 Forward { get { Vector3 p, f; Native.Api.GetCamera(&p, &f); return f; } }
+    public static void LookAt(Vector3 target) => Native.Api.CameraLookAt(&target);
+}
+
+public static unsafe class Engine
+{
+    /// <summary>Closes the game (in the editor: stops Play).</summary>
+    public static void Quit() => Native.Api.Quit();
+
+    /// <summary>Switches to assets/scenes/name.json after this frame.</summary>
+    public static void LoadScene(string name)
+    {
+        fixed (byte* text = Native.Utf8(name)) Native.Api.LoadScene(text);
+    }
 }
 
 public static unsafe class Log

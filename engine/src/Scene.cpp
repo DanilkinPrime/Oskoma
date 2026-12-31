@@ -34,6 +34,16 @@ void Scene::RemoveDestroyed() {
     }), m_objects.end());
 }
 
+void Scene::Move(const GameObject& object, int delta) {
+    const int count = static_cast<int>(m_objects.size());
+    for (int i = 0; i < count; ++i) {
+        if (m_objects[i].get() != &object) continue;
+        const int target = std::max(0, std::min(count - 1, i + delta));
+        std::swap(m_objects[i], m_objects[target]);
+        return;
+    }
+}
+
 void Scene::Clear() {
     Stop();
     m_objects.clear();
@@ -56,7 +66,7 @@ void Scene::Stop() {
 }
 
 void Scene::AddBody(GameObject& object) {
-    if (!m_running || object.physics == PhysicsType::None || object.m_body != kNoBody) return;
+    if (!m_running || object.physics == PhysicsType::None || object.ui != UiType::None || object.m_body != kNoBody) return;
     const Transform& t = object.transform;
     BodySettings settings;
     settings.shape = object.collider;

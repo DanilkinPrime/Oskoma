@@ -1,14 +1,8 @@
 #pragma once
+#include "Runtime.h"
+
 #include <oskoma/Application.h>
-#include <oskoma/Assets.h>
-#include <oskoma/Audio.h>
-#include <oskoma/Framebuffer.h>
-#include <oskoma/MeshRenderer.h>
-#include <oskoma/PostProcess.h>
-#include <oskoma/Scene.h>
-#include <oskoma/ScriptEngine.h>
-#include <oskoma/SkyRenderer.h>
-#include <oskoma/SpriteRenderer.h>
+#include <oskoma/GameConfig.h>
 
 #include <filesystem>
 #include <string>
@@ -39,23 +33,22 @@ private:
     void DrawEnvironment();
     void DrawPreview(const std::string& image);
     void DrawViewport();
-    void RenderScene(int width, int height);
+    void DrawUiOverlay(ImVec2 origin, glm::vec2 size);
+    void DrawUiInspector(oskoma::GameObject& object);
     void Pick(glm::vec2 mouse, glm::vec2 size);
     std::filesystem::path ScenePath() const;
 
     std::filesystem::path m_scripts_dir;
-    oskoma::AssetLibrary m_assets;
-    oskoma::Scene m_scene;
-    oskoma::ScriptEngine m_scripts;
-    oskoma::MeshRenderer m_meshes;
-    oskoma::SkyRenderer m_skyRenderer;
-    oskoma::SpriteRenderer m_sprites;
-    oskoma::Framebuffer m_hdr{true};   // the 3D scene, linear
-    oskoma::Framebuffer m_viewport;    // after post-processing, with sprites
-    oskoma::PostProcess m_post;
-    oskoma::Audio m_audio;
-    oskoma::Audio::SoundId m_hit = -1, m_shoot = -1;
+    Runtime m_game;
+    oskoma::AssetLibrary& m_assets = m_game.assets;
+    oskoma::Scene& m_scene = m_game.scene;
+    oskoma::ScriptEngine& m_scripts = m_game.scripts;
+    oskoma::GameConfig m_config;
+    oskoma::Audio::SoundId m_shoot = -1;
 
+    glm::vec2 m_viewSize{1280.0f, 720.0f};
+    bool m_dragging = false, m_resizing = false;
+    glm::vec2 m_dragMouse{0.0f}, m_dragStart{0.0f};
     std::string m_sceneName = "main";
     std::string m_saved;      // scene as last loaded or saved
     std::string m_snapshot;   // scene before Play
@@ -68,6 +61,5 @@ private:
     bool m_viewportHovered = false;
     bool m_looking = false;
     bool m_imguiReady = false;
-    float m_hitCooldown = 0.0f;
     float m_titleTimer = 1.0f;
 };

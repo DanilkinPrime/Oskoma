@@ -1,7 +1,9 @@
-name: Build
+name: Build game
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -40,15 +42,36 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      - name: Package
+      - name: Export the game
         shell: bash
         run: |
           cmake --install build --config Release --component game --prefix dist
           # tar keeps the executable permission on Linux and macOS
-          cmake -E chdir dist cmake -E tar czf ../oskoma-${{ matrix.name }}.tar.gz .
+          cmake -E chdir dist cmake -E tar czf ../game-${{ matrix.name }}.tar.gz .
 
       - uses: actions/upload-artifact@v7
         with:
-          name: oskoma-${{ matrix.name }}
-          path: ${{ runner.os == 'Windows' && 'dist/' || format('oskoma-{0}.tar.gz', matrix.name) }}
+          name: game-${{ matrix.name }}
+          path: ${{ runner.os == 'Windows' && 'dist/' || format('game-{0}.tar.gz', matrix.name) }}
           if-no-files-found: error
+
+  # Pushing a tag such as v1.0 publishes the exported game on the Releases page.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Zip and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd artifacts/game-windows && zip -qr ../../game-windows.zip .)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
+            game-windows.zip artifacts/game-linux/*.tar.gz artifacts/game-macos/*.tar.gz

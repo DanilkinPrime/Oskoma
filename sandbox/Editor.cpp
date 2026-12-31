@@ -42,16 +42,12 @@ private:
 
 Editor::Editor(std::filesystem::path assets, std::filesystem::path scripts)
     : Application({"Oskoma Editor", 1600, 900, true}), m_scripts_dir(std::move(scripts)) {
-    m_assets.SetRoot(std::move(assets));
+    m_game.assets.SetRoot(std::move(assets));
 }
 
-std::filesystem::path Editor::ScenePath() const {
-    return m_assets.Root() / "scenes" / std::filesystem::u8path(m_sceneName + ".json");
-}
+std::filesystem::path Editor::ScenePath() const { return m_game.ScenePath(m_sceneName); }
 
 bool Editor::Init() {
-    if (!m_meshes.Create() || !m_sprites.Create() || !m_skyRenderer.Create() || !m_post.Create()) return false;
-
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -62,40 +58,15 @@ bool Editor::Init() {
     ImGui_ImplOpenGL3_Init("#version 330 core");
     m_imguiReady = true;
 
-    if (m_audio.Init()) {
-        m_hit = m_audio.Load((m_assets.Root() / "hit.wav").string());
-        m_shoot = m_audio.Load((m_assets.Root() / "shoot.wav").string(), 4);
-    }
-    m_scene.onImpact = [this](GameObject& a, GameObject& b, float speed) {
-        m_scripts.Collision(a.Id(), b.Id(), speed);
-        if (speed < 1.5f || m_hitCooldown > 0.0f) return;
-        m_audio.Play(m_hit, std::min(speed / 10.0f, 1.0f), 0.85f + 0.3f * std::fmod(speed, 1.0f));
-        m_hitCooldown = 0.04f;
-    };
-    m_scene.colliderSize = [this](const GameObject& object) {
-        const oskoma::Model* model = m_assets.GetModel(object.model);
-        return model ? model->size : glm::vec3(1.0f);
-    };
-
+    if (!m_game.Init(m_scripts_dir, OSKOMA_SCRIPT_PROJECT)) return false;
+    m_shoot = m_game.audio.Load((m_assets.Root() / "shoot.wav").string(), 4);
+    m_config.Load(m_assets.Root() / "game.json");
     OpenScene();
-
-    m_scripts.onLoaded = [this] { m_scripts.Call("Sandbox.Game", "HelloWorld"); };
-    m_scripts.AddScene(m_scene);
-    m_scripts.Init({m_scripts_dir, OSKOMA_SCRIPT_PROJECT});
     return true;
 }
 
 void Editor::Shutdown() {
-    m_scripts.Shutdown();
-    m_scene.Clear();
-    m_audio.Shutdown();
-    m_assets.Clear();
-    m_viewport.Destroy();
-    m_hdr.Destroy();
-    m_post.Destroy();
-    m_meshes.Destroy();
-    m_skyRenderer.Destroy();
-    m_sprites.Destroy();
+    m_game.Shutdown();
     if (m_imguiReady) {
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplGlfw_Shutdown();
@@ -133,12 +104,14 @@ void Editor::Play() {
     if (m_scene.IsRunning()) return;
     m_snapshot = m_scene.ToJson();
     m_scripts.ResetScripts();
+    m_game.ResetRequests();
     if (m_scene.Start()) m_status = "Playing";
 }
 
 void Editor::Stop() {
     if (!m_scene.IsRunning()) return;
     m_scripts.ResetScripts();
+    m_game.ResetRequests();
     m_scene.FromJson(m_snapshot);   // undoes everything that happened during Play
     m_eulerFor = 0;
     m_status = "Stopped";
@@ -156,7 +129,7 @@ void Editor::ThrowCube() {
     cube.glow = 3.0f;
     m_scene.AddBody(cube);
     m_scene.SetVelocity(cube, m_scene.camera.Forward() * 25.0f + glm::vec3(0.0f, 4.0f, 0.0f));
-    m_audio.Play(m_shoot, 0.5f);
+    m_game.audio.Play(m_shoot, 0.5f);
 }
 
 void Editor::DeleteSelected() {
@@ -171,8 +144,8 @@ void Editor::DuplicateSelected() {
     if (GameObject* object = m_scene.Find(m_selected)) {
         GameObject& copy = m_scene.Duplicate(*object);
         copy.name += " copy";
-        const float offset = copy.sprite.empty() ? 1.0f : 40.0f;
-        copy.transform.position.x += offset;
+        if (copy.ui != oskoma::UiType::None) copy.transform.position += glm::vec3(20.0f, 20.0f, 0.0f);
+        else copy.transform.position.x += copy.sprite.empty() ? 1.0f : 40.0f;
         m_scene.AddBody(copy);
         m_selected = copy.Id();
     }
@@ -215,12 +188,22 @@ void Editor::Update(float dt) {
         if (Input::WasKeyPressed(GLFW_KEY_R)) m_gizmo = 2;
         if (Input::WasKeyPressed(GLFW_KEY_F) && m_scene.IsRunning()) ThrowCube();
         if (Input::WasKeyPressed(GLFW_KEY_ESCAPE)) Stop();
+        // Nudge the selected UI element by a pixel.
+        GameObject* selected = m_scene.Find(m_selected);
+        if (selected && selected->ui != oskoma::UiType::None && !m_scene.IsRunning()) {
+            if (Input::WasKeyPressed(GLFW_KEY_LEFT)) selected->transform.position.x -= 1.0f;
+            if (Input::WasKeyPressed(GLFW_KEY_RIGHT)) selected->transform.position.x += 1.0f;
+            if (Input::WasKeyPressed(GLFW_KEY_UP)) selected->transform.position.y -= 1.0f;
+            if (Input::WasKeyPressed(GLFW_KEY_DOWN)) selected->transform.position.y += 1.0f;
+        }
     }
     if (m_viewportHovered) camera.position += camera.Forward() * Input::ScrollDelta() * 0.8f;
 
-    m_hitCooldown -= dt;
-    m_scripts.Update(dt, m_scene.IsRunning());   // C# first, then physics
-    m_scene.Update(dt);
+    m_game.Update(dt);
+    if (m_game.quitRequested) {   // Engine.Quit() ends Play, not the editor
+        m_game.quitRequested = false;
+        Stop();
+    }
 
     m_titleTimer += dt;
     if (m_titleTimer >= 0.5f) {
@@ -280,6 +263,18 @@ void Editor::DrawMenuBar() {
             m_selected = 0;
         }
         if (ImGui::MenuItem("Reload assets", nullptr, false, !running)) m_assets.Clear();
+        ImGui::Separator();
+        if (ImGui::BeginMenu("Game settings")) {
+            ImGui::InputText("Title", &m_config.title);
+            ImGui::InputText("Start scene", &m_config.startScene);
+            ImGui::InputInt("Width", &m_config.width);
+            ImGui::InputInt("Height", &m_config.height);
+            ImGui::Checkbox("Fullscreen", &m_config.fullscreen);
+            ImGui::Checkbox("Esc quits", &m_config.escapeQuits);
+            if (ImGui::Button("Save settings"))
+                m_status = m_config.Save(m_assets.Root() / "game.json") ? "Saved game.json" : "Could not save game.json";
+            ImGui::EndMenu();
+        }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Add")) {
@@ -320,6 +315,27 @@ void Editor::DrawMenuBar() {
         }
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("UI")) {
+        const auto add = [this](const char* name, oskoma::UiType type, glm::vec2 size) -> GameObject& {
+            GameObject& object = m_scene.Spawn();
+            object.name = name;
+            object.ui = type;
+            object.anchor = 4;   // center
+            object.transform.scale = {size.x, size.y, 1.0f};
+            m_selected = object.Id();
+            return object;
+        };
+        if (ImGui::MenuItem("Panel"))
+            add("Panel", oskoma::UiType::Panel, {320, 200}).color = {0.08f, 0.09f, 0.12f, 0.75f};
+        if (ImGui::MenuItem("Text")) add("Text", oskoma::UiType::Text, {240, 40}).text = "Text";
+        if (ImGui::MenuItem("Button")) {
+            GameObject& button = add("Button", oskoma::UiType::Button, {200, 56});
+            button.text = "Button";
+            button.color = {0.20f, 0.45f, 0.85f, 1.0f};
+        }
+        if (ImGui::MenuItem("Image")) add("Image", oskoma::UiType::Image, {128, 128});
+        ImGui::EndMenu();
+    }
 
     ImGui::Separator();
     if (ImGui::Button(running ? "Stop" : "Play")) running ? Stop() : Play();
@@ -337,7 +353,8 @@ void Editor::DrawHierarchy() {
     m_scene.ForEach([this](GameObject& object) {
         ImGui::PushID(static_cast<int>(object.Id()));
         const std::string label = object.name.empty() ? "(unnamed)" : object.name;
-        if (ImGui::Selectable(label.c_str(), m_selected == object.Id())) m_selected = object.Id();
+        const std::string shown = object.ui == oskoma::UiType::None ? label : "[UI] " + label;
+        if (ImGui::Selectable(shown.c_str(), m_selected == object.Id())) m_selected = object.Id();
         ImGui::PopID();
     });
     ImGui::End();
@@ -449,6 +466,12 @@ void Editor::DrawInspector() {
         return;
     }
 
+    if (object->ui != oskoma::UiType::None) {
+        DrawUiInspector(*object);
+        ImGui::End();
+        return;
+    }
+
     const bool running = m_scene.IsRunning();
     oskoma::Transform& t = object->transform;
     ImGui::InputText("Name", &object->name);
@@ -515,34 +538,88 @@ void Editor::DrawInspector() {
     if (remove) DeleteSelected();
 }
 
-void Editor::RenderScene(int width, int height) {
-    const glm::mat4 view = m_scene.camera.View();
-    const glm::mat4 projection = m_scene.camera.Projection(width, height);
+void Editor::DrawUiInspector(GameObject& object) {
+    const bool running = m_scene.IsRunning();
+    const char* const types[] = {"", "Panel", "Text", "Button", "Image"};
+    ImGui::InputText("Name", &object.name);
+    ImGui::SeparatorText(types[static_cast<int>(object.ui)]);
+    ImGui::Checkbox("Visible", &object.visible);
 
-    // Shadow pass: everything, seen from the light, around what the camera looks at.
-    const oskoma::Camera3D& camera = m_scene.camera;
-    m_meshes.BeginShadows(m_scene.light, m_scene.shadows,
-                          camera.position + camera.Forward() * m_scene.shadows.distance * 0.6f);
-    m_scene.ForEach([this](GameObject& object) {
-        const oskoma::Model* model = m_assets.GetModel(object.model);
-        if (!model || object.glow > 0.0f) return;   // light sources cast no shadow
-        const glm::mat4 matrix = object.transform.Matrix();
-        for (const auto& mesh : model->meshes) m_meshes.DrawShadow(*mesh, matrix);
-    });
-    m_meshes.EndShadows();
+    const char* const anchors[] = {"Top left", "Top", "Top right", "Left", "Center", "Right",
+                                   "Bottom left", "Bottom", "Bottom right"};
+    int anchor = object.anchor;
+    if (ImGui::Combo("Anchor", &anchor, anchors, 9)) {
+        // Change the anchor without moving the element on screen.
+        const glm::vec2 before = oskoma::Layout(object, m_viewSize).min;
+        object.anchor = anchor;
+        const glm::vec2 offset = before - oskoma::Layout(object, m_viewSize).min;
+        object.transform.position += glm::vec3(offset, 0.0f);
+    }
+    ImGui::DragFloat2("Offset", &object.transform.position.x, 1.0f);
+    ImGui::DragFloat2("Size", &object.transform.scale.x, 1.0f, 4.0f, 4000.0f);
 
-    m_skyRenderer.Draw(view, projection, m_scene.sky, m_scene.fog, m_scene.light,
-                       m_assets.GetTexture(m_scene.sky.image));
-    m_meshes.Begin(projection * view, m_scene.camera.position, m_scene.light, m_scene.fog);
-    m_scene.ForEach([this](GameObject& object) {
-        const oskoma::Model* model = m_assets.GetModel(object.model);
-        if (!model) return;
-        const float highlight = object.Id() == m_selected && !m_scene.IsRunning() ? 0.25f : 0.0f;
-        const glm::mat4 matrix = object.transform.Matrix();
-        const oskoma::Texture* image = m_assets.GetTexture(object.texture);
-        for (const auto& mesh : model->meshes)
-            m_meshes.Draw(*mesh, matrix, object.color, highlight, image, object.tiling, object.glow);
-    });
+    if (object.ui == oskoma::UiType::Text || object.ui == oskoma::UiType::Button) {
+        ImGui::InputTextMultiline("Text", &object.text, ImVec2(0.0f, ImGui::GetTextLineHeight() * 3.5f));
+        ImGui::DragFloat("Font size", &object.fontSize, 0.5f, 6.0f, 200.0f);
+        ImGui::ColorEdit4("Text color", glm::value_ptr(object.textColor));
+    }
+    if (object.ui != oskoma::UiType::Text) {
+        const std::vector<std::string> images = m_assets.List({".png", ".jpg", ".jpeg"});
+        if (ImGui::BeginCombo("Image", object.sprite.empty() ? "(none)" : object.sprite.c_str())) {
+            if (ImGui::Selectable("(none)", object.sprite.empty())) object.sprite.clear();
+            for (const std::string& path : images)
+                if (ImGui::Selectable(path.c_str(), object.sprite == path)) object.sprite = path;
+            ImGui::EndCombo();
+        }
+        ImGui::ColorEdit4("Color", glm::value_ptr(object.color));
+    }
+
+    ImGui::BeginDisabled(running);
+    ImGui::SeparatorText("Behaviour");
+    if (ImGui::BeginCombo("C# script", object.script.empty() ? "(none)" : object.script.c_str())) {
+        if (ImGui::Selectable("(none)", object.script.empty())) object.script.clear();
+        for (const std::string& name : m_scripts.ScriptNames())
+            if (ImGui::Selectable(name.c_str(), object.script == name)) object.script = name;
+        ImGui::EndCombo();
+    }
+    ImGui::Spacing();
+    if (ImGui::Button("Bring forward")) m_scene.Move(object, 1);
+    ImGui::SameLine();
+    if (ImGui::Button("Send back")) m_scene.Move(object, -1);
+    if (ImGui::Button("Duplicate")) DuplicateSelected();
+    ImGui::SameLine();
+    const bool remove = ImGui::Button("Delete");
+    ImGui::EndDisabled();
+    if (remove) DeleteSelected();   // `object` is gone after this
+}
+
+// Outline, move and resize of UI elements while editing.
+void Editor::DrawUiOverlay(ImVec2 origin, glm::vec2 size) {
+    GameObject* object = m_scene.Find(m_selected);
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || !object) m_dragging = false;
+    if (!object || object->ui == oskoma::UiType::None) return;
+
+    const ImVec2 mouse = ImGui::GetMousePos();
+    if (m_dragging) {
+        glm::vec2 value = m_dragStart + glm::vec2(mouse.x, mouse.y) - m_dragMouse;
+        const float grid = ImGui::GetIO().KeyCtrl ? 8.0f : 1.0f;
+        value = glm::round(value / grid) * grid;
+        if (m_resizing) {
+            // Keep the top-left corner where it is, whatever the anchor.
+            const glm::vec2 before = oskoma::Layout(*object, size).min;
+            object->transform.scale = glm::vec3(glm::max(value, glm::vec2(8.0f)), 1.0f);
+            const glm::vec2 shift = before - oskoma::Layout(*object, size).min;
+            object->transform.position += glm::vec3(shift, 0.0f);
+        } else {
+            object->transform.position = glm::vec3(value, 0.0f);
+        }
+    }
+
+    const oskoma::UiRect rect = oskoma::Layout(*object, size);
+    const ImVec2 a(origin.x + rect.min.x, origin.y + rect.min.y), b(a.x + rect.size.x, a.y + rect.size.y);
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    list->AddRect(a, b, IM_COL32(255, 190, 60, 255));
+    list->AddRectFilled(ImVec2(b.x - 5, b.y - 5), ImVec2(b.x + 5, b.y + 5), IM_COL32(255, 190, 60, 255));
 }
 
 void Editor::DrawViewport() {
@@ -558,26 +635,18 @@ void Editor::DrawViewport() {
     }
     const int width = static_cast<int>(size.x), height = static_cast<int>(size.y);
     const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;   // HiDPI
-
-    const int pixelsX = static_cast<int>(size.x * scale.x), pixelsY = static_cast<int>(size.y * scale.y);
-    m_hdr.Bind(pixelsX, pixelsY);
-    RenderScene(width, height);
-    m_post.Apply(m_hdr, m_scene.post, m_viewport);   // leaves m_viewport bound
-    // Sprites use logical pixels, so the camera takes the unscaled size.
-    m_sprites.Begin(m_scene.camera2D.ViewProjection(width, height));
-    m_scene.ForEach([this](GameObject& object) {
-        if (const oskoma::Texture* texture = m_assets.GetTexture(object.sprite))
-            m_sprites.Draw(*texture, glm::vec2(object.transform.position), glm::vec2(object.transform.scale),
-                           glm::roll(object.transform.rotation), object.color);
-    });
-    m_viewport.Unbind();
-
-    ImGui::Image(static_cast<ImTextureID>(m_viewport.Texture()), size, ImVec2(0, 1), ImVec2(1, 0));
+    const glm::vec2 view2(size.x, size.y);
+    m_viewSize = view2;
+    const bool running = m_scene.IsRunning();
+    const unsigned int texture = m_game.Render(width, height, static_cast<int>(size.x * scale.x),
+                                               static_cast<int>(size.y * scale.y), running ? 0 : m_selected);
+    ImGui::Image(static_cast<ImTextureID>(texture), size, ImVec2(0, 1), ImVec2(1, 0));
     m_viewportHovered = ImGui::IsItemHovered();
+    m_game.DrawUi(ImGui::GetWindowDrawList(), origin, view2, running && m_viewportHovered);
 
     bool gizmo = false;
     GameObject* object = m_scene.Find(m_selected);
-    if (object && object->sprite.empty() && !m_scene.IsRunning()) {
+    if (object && object->sprite.empty() && object->ui == oskoma::UiType::None && !running) {
         ImGuizmo::SetOrthographic(false);
         ImGuizmo::SetDrawlist();
         ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
@@ -604,8 +673,26 @@ void Editor::DrawViewport() {
 
     if (m_viewportHovered && !gizmo && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         const ImVec2 mouse = ImGui::GetMousePos();
-        Pick({mouse.x - origin.x, mouse.y - origin.y}, {size.x, size.y});
+        const glm::vec2 local(mouse.x - origin.x, mouse.y - origin.y);
+        GameObject* current = m_scene.Find(m_selected);
+        // The corner handle of the selected element wins over what is under it.
+        bool handle = false;
+        if (!running && current && current->ui != oskoma::UiType::None) {
+            const oskoma::UiRect rect = oskoma::Layout(*current, view2);
+            handle = glm::length(local - (rect.min + rect.size)) < 9.0f;
+        }
+        GameObject* ui = handle ? current : m_game.HitUi(local, view2);
+        if (ui && !running) {
+            m_selected = ui->Id();
+            m_dragging = true;
+            m_resizing = handle;
+            m_dragMouse = {mouse.x, mouse.y};
+            m_dragStart = glm::vec2(handle ? ui->transform.scale : ui->transform.position);
+        } else if (!ui) {
+            Pick(local, view2);
+        }
     }
+    if (!running) DrawUiOverlay(origin, view2);
     ImGui::End();
 }
 
@@ -624,6 +711,7 @@ void Editor::Pick(glm::vec2 mouse, glm::vec2 size) {
     float nearest = std::numeric_limits<float>::max();
     m_scene.ForEach([&](GameObject& object) {
         const oskoma::Transform& t = object.transform;
+        if (object.ui != oskoma::UiType::None || !object.visible) return;
         if (!object.sprite.empty()) {
             const glm::vec2 d = glm::abs(world2D - glm::vec2(t.position));
             if (d.x <= std::abs(t.scale.x) * 0.5f && d.y <= std::abs(t.scale.y) * 0.5f) sprite = object.Id();

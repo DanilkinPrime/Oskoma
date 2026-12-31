@@ -27,6 +27,14 @@ internal unsafe struct NativeApi
     public delegate* unmanaged<ulong, float, void> SetGlow;
     public delegate* unmanaged<Vector3*, Vector3*, void> GetCamera;
     public delegate* unmanaged<Vector3*, Vector3*, float, ulong, NativeRayHit*, int> Raycast;
+    public delegate* unmanaged<Vector3*, void> SetCameraPosition;
+    public delegate* unmanaged<Vector3*, void> CameraLookAt;
+    public delegate* unmanaged<ulong, byte*, int, int> GetText;
+    public delegate* unmanaged<ulong, byte*, void> SetText;
+    public delegate* unmanaged<ulong, int> GetVisible;
+    public delegate* unmanaged<ulong, int, void> SetVisible;
+    public delegate* unmanaged<void> Quit;
+    public delegate* unmanaged<byte*, void> LoadScene;
 }
 
 // Same layout as ScriptRayHit in C++.

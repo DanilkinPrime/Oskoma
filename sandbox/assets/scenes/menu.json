@@ -1,0 +1,311 @@
+{
+  "version": 1,
+  "light": {
+    "direction": [
+      -0.6,
+      -1.0,
+      -0.35
+    ],
+    "color": [
+      1.0,
+      0.96,
+      0.9
+    ],
+    "ambient": 0.42
+  },
+  "sky": {
+    "image": "textures/sky.png",
+    "top": [
+      0.22,
+      0.42,
+      0.75
+    ],
+    "horizon": [
+      0.7,
+      0.8,
+      0.9
+    ],
+    "ground": [
+      0.25,
+      0.24,
+      0.23
+    ]
+  },
+  "fog": {
+    "enabled": true,
+    "color": [
+      0.86,
+      0.74,
+      0.67
+    ],
+    "density": 0.04,
+    "start": 14.0
+  },
+  "camera": {
+    "position": [
+      0,
+      5,
+      14
+    ],
+    "yaw": -90,
+    "pitch": -14,
+    "fov": 60
+  },
+  "shadows": {
+    "enabled": true,
+    "strength": 1.0,
+    "distance": 20.0
+  },
+  "post": {
+    "bloom": true,
+    "threshold": 1.0,
+    "intensity": 0.6,
+    "toneMapping": true,
+    "exposure": 1.0
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "Floor",
+      "position": [
+        0,
+        -0.5,
+        0
+      ],
+      "rotation": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        60,
+        1,
+        60
+      ],
+      "model": "cube",
+      "color": [
+        0.55,
+        0.55,
+        0.6,
+        1
+      ],
+      "physics": "static",
+      "density": 1000.0,
+      "texture": "textures/tiles.png",
+      "tiling": 10.0
+    },
+    {
+      "id": 24,
+      "name": "Torus",
+      "position": [
+        5.5,
+        2,
+        0
+      ],
+      "rotation": [
+        0.9239,
+        0.3827,
+        0,
+        0
+      ],
+      "scale": [
+        2.5,
+        2.5,
+        2.5
+      ],
+      "model": "models/torus.obj",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "physics": "none",
+      "density": 1000.0
+    },
+    {
+      "id": 28,
+      "name": "Lamp",
+      "position": [
+        -3.8,
+        4.2,
+        -1
+      ],
+      "rotation": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ],
+      "model": "sphere",
+      "color": [
+        1.0,
+        0.75,
+        0.3,
+        1
+      ],
+      "physics": "none",
+      "glow": 6.0
+    },
+    {
+      "name": "Menu panel",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        420,
+        320,
+        1
+      ],
+      "color": [
+        0.06,
+        0.08,
+        0.12,
+        0.82
+      ],
+      "ui": {
+        "type": "panel",
+        "anchor": 4,
+        "text": "",
+        "fontSize": 24,
+        "textColor": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "id": 30
+    },
+    {
+      "name": "Title",
+      "position": [
+        0,
+        -95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        380,
+        60,
+        1
+      ],
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "ui": {
+        "type": "text",
+        "anchor": 4,
+        "text": "OSKOMA",
+        "fontSize": 48,
+        "textColor": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "id": 31
+    },
+    {
+      "name": "Play button",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        240,
+        58,
+        1
+      ],
+      "color": [
+        0.2,
+        0.55,
+        0.35,
+        1
+      ],
+      "ui": {
+        "type": "button",
+        "anchor": 4,
+        "text": "Play",
+        "fontSize": 26,
+        "textColor": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "script": "Sandbox.PlayButton",
+      "id": 32
+    },
+    {
+      "name": "Quit button",
+      "position": [
+        0,
+        78,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        240,
+        58,
+        1
+      ],
+      "color": [
+        0.6,
+        0.25,
+        0.25,
+        1
+      ],
+      "ui": {
+        "type": "button",
+        "anchor": 4,
+        "text": "Quit",
+        "fontSize": 26,
+        "textColor": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "script": "Sandbox.QuitButton",
+      "id": 33
+    }
+  ]
+}

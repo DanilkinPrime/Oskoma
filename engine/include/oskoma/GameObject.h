@@ -22,6 +22,7 @@ struct Transform {
 };
 
 enum class PhysicsType { None, Static, Dynamic };
+enum class UiType { None, Panel, Text, Button, Image };
 
 // Everything in a Scene. All the data here is saved in the scene file;
 // set `model` for a 3D object or `sprite` for a 2D one.
@@ -49,6 +50,14 @@ public:
     float restitution = 0.1f;
     bool lockRotation = false;
     float glow = 0.0f;         // emitted light; above 0 it blooms
+    bool visible = true;
+    // User interface. When ui is set, the transform is a 2D rectangle (see Ui.h),
+    // `color` is the background and `sprite` an optional image.
+    UiType ui = UiType::None;
+    int anchor = 0;
+    std::string text;
+    float fontSize = 24.0f;
+    glm::vec4 textColor{1.0f};
     Transform transform;
 
 private:

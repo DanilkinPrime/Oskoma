@@ -48,6 +48,8 @@ public:
             if (!m_objects[i]->IsDestroyed()) function(*m_objects[i]);
     }
     void RemoveDestroyed();
+    // Changes the order in the list (and so the draw order of UI) by `delta` places.
+    void Move(const GameObject& object, int delta);
     void Clear();
 
     // Physics exists only between Start and Stop (the editor's Play mode).

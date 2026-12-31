@@ -130,6 +130,22 @@ public static unsafe class ScriptHost
     }
 
     [UnmanagedCallersOnly]
+    public static void Click(ulong id)
+    {
+        for (int i = Scripts.Count - 1; i >= 0; --i)
+        {
+            var (target, script) = Scripts[i];
+            if (target.Id != id) continue;
+            try { script.OnClick(); }
+            catch (Exception e)
+            {
+                Log.Info($"{script.GetType().Name} disabled: {e}");
+                Scripts.RemoveAt(i);
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly]
     public static void Collision(ulong a, ulong b, float speed)
     {
         for (int i = Scripts.Count - 1; i >= 0; --i)

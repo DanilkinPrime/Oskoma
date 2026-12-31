@@ -8,6 +8,7 @@ public class Ball : Script
 {
     private const float Push = 2500.0f;   // newtons
     private float _flash;
+    private int _hits;
 
     public override void OnUpdate(float deltaTime)
     {
@@ -34,6 +35,9 @@ public class Ball : Script
 
     public override void OnCollision(GameObject other, float speed)
     {
-        if (speed > 3) _flash = 3;
+        if (speed <= 3) return;
+        _flash = 3;
+        // Show the count in the UI text called "Hits", if the scene has one.
+        if (GameObject.Find("Hits") is { } label) label.Text = $"Ball hits: {++_hits}";
     }
 }

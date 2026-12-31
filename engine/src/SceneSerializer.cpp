@@ -30,6 +30,7 @@ void Read(const Json& json, const char* key, V& v, int count) {
 
 const char* const kPhysics[] = {"none", "static", "dynamic"};
 const char* const kShapes[] = {"box", "sphere", "capsule"};
+const char* const kUi[] = {"none", "panel", "text", "button", "image"};
 
 } // namespace
 
@@ -75,6 +76,11 @@ std::string Scene::ToJson(bool includeView) const {
         json["restitution"] = Number(object->restitution);
         if (object->lockRotation) json["lockRotation"] = true;
         if (object->glow > 0.0f) json["glow"] = Number(object->glow);
+        if (!object->visible) json["visible"] = false;
+        if (object->ui != UiType::None)
+            json["ui"] = {{"type", kUi[static_cast<int>(object->ui)]}, {"anchor", object->anchor},
+                          {"text", object->text}, {"fontSize", Number(object->fontSize)},
+                          {"textColor", Array(object->textColor, 4)}};
         objects.push_back(std::move(json));
     }
     return root.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
@@ -153,6 +159,17 @@ bool Scene::FromJson(const std::string& text, std::string* error) {
             object->restitution = json.value("restitution", 0.1f);
             object->lockRotation = json.value("lockRotation", false);
             object->glow = json.value("glow", 0.0f);
+            object->visible = json.value("visible", true);
+            if (json.contains("ui")) {
+                const Json& u = json.at("ui");
+                const std::string type = u.value("type", std::string("panel"));
+                for (int i = 1; i < 5; ++i)
+                    if (type == kUi[i]) object->ui = static_cast<UiType>(i);
+                object->anchor = std::clamp(u.value("anchor", 0), 0, 8);
+                object->text = u.value("text", std::string());
+                object->fontSize = u.value("fontSize", 24.0f);
+                Read(u, "textColor", object->textColor, 4);
+            }
             object->density = json.value("density", 1000.0f);
             const std::string physics = json.value("physics", std::string("none"));
             object->physics = physics == "static" ? PhysicsType::Static

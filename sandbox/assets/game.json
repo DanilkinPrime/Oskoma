@@ -1,0 +1,8 @@
+{
+  "title": "Oskoma Demo",
+  "width": 1280,
+  "height": 720,
+  "fullscreen": false,
+  "escapeQuits": true,
+  "startScene": "menu"
+}

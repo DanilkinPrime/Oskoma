@@ -2,6 +2,56 @@
 
 A small C++17 / OpenGL 3.3 engine.
 
+## Export the game
+
+The `player` target is the game without the editor. Its name comes from the title
+in `sandbox/assets/game.json` (edit it in **File > Game settings**, then **Save
+settings**). It opens the **start scene** and plays it immediately.
+
+**With GitHub Actions:** push the project to GitHub, open **Actions > Build game**,
+pick the latest run and download **game-windows**. Unzip it and run
+`OskomaDemo.exe`. The export includes the .NET runtime, so players don't install
+.NET. `game-linux` and `game-macos` are `.tar.gz` files.
+
+Push a tag to also publish the three downloads on the Releases page:
+
+    git tag v1.0
+    git push origin v1.0
+
+**On your own computer:**
+
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --config Release
+    cmake --install build --config Release --component game --prefix dist
+
+Ship the whole `dist` folder, not only the executable. On Windows, messages from
+the game go to `log.txt` next to it. The `.exe` is not code signed, so Windows
+SmartScreen may warn the first time. Every file in `sandbox/assets` is included.
+
+## GUI maker
+
+Use the **UI** menu to add a Panel, Text, Button or Image.
+
+- Drag an element in the viewport to move it; drag its corner square to resize.
+  Hold Ctrl to snap to 8 px. Arrow keys nudge by 1 px.
+- **Anchor** keeps an element attached to a corner, edge or the center when the
+  window size changes. Offset and size are in pixels.
+- **Bring forward / Send back** changes what is drawn on top.
+- To use another font, replace `assets/fonts/ui.ttf`.
+
+To make a button do something, give it a C# script:
+
+```csharp
+public class PlayButton : Script
+{
+    public override void OnClick() => Engine.LoadScene("main");
+}
+```
+
+Press **Play** (or restart, if hot reload is off) and click it. Also available:
+`Engine.Quit()`, `GameObject.Find("Hits").Text = "..."`, `.Visible`,
+`Camera.Position` and `Camera.LookAt()`.
+
 ## Build
 
 Needs CMake 3.20+, Git, the .NET 10 SDK, a C++17 compiler and an internet connection for the first

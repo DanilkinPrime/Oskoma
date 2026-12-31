@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <future>
@@ -36,6 +37,7 @@ namespace oskoma {
 namespace {
 
 std::vector<Scene*> s_scenes;   // used by the internal calls below
+ScriptEngine* s_engine = nullptr;
 
 GameObject* FindObject(std::uint64_t id, Scene** owner = nullptr) {
     for (Scene* scene : s_scenes)
@@ -120,6 +122,46 @@ void GetCamera(glm::vec3* position, glm::vec3* forward) {
     *forward = camera.Forward();
 }
 
+void SetCameraPosition(const glm::vec3* position) {
+    if (!s_scenes.empty()) s_scenes.front()->camera.position = *position;
+}
+void CameraLookAt(const glm::vec3* target) {
+    if (s_scenes.empty()) return;
+    Camera3D& camera = s_scenes.front()->camera;
+    const glm::vec3 offset = *target - camera.position;
+    if (glm::length(offset) < 1e-4f) return;
+    const glm::vec3 d = glm::normalize(offset);
+    camera.yaw = glm::degrees(std::atan2(d.z, d.x));
+    camera.pitch = glm::clamp(glm::degrees(std::asin(glm::clamp(d.y, -1.0f, 1.0f))), -89.0f, 89.0f);
+}
+// Returns the length; the buffer is zero terminated and may be truncated.
+int GetText(std::uint64_t id, char* buffer, int capacity) {
+    const GameObject* object = FindObject(id);
+    const std::string text = object ? object->text : std::string();
+    if (buffer && capacity > 0) {
+        const size_t length = std::min(text.size(), static_cast<size_t>(capacity - 1));
+        text.copy(buffer, length);
+        buffer[length] = '\0';
+    }
+    return static_cast<int>(text.size());
+}
+void SetText(std::uint64_t id, const char* text) {
+    if (GameObject* object = FindObject(id)) object->text = text;
+}
+int GetVisible(std::uint64_t id) {
+    const GameObject* object = FindObject(id);
+    return object && object->visible;
+}
+void SetVisible(std::uint64_t id, int visible) {
+    if (GameObject* object = FindObject(id)) object->visible = visible != 0;
+}
+void QuitGame() {
+    if (s_engine && s_engine->onQuit) s_engine->onQuit();
+}
+void LoadSceneByName(const char* name) {
+    if (s_engine && s_engine->onLoadScene) s_engine->onLoadScene(name);
+}
+
 // Matches the C# NativeRayHit struct.
 struct ScriptRayHit {
     std::uint64_t id;
@@ -163,6 +205,14 @@ struct NativeApi {
     decltype(&SetGlow) setGlow = &SetGlow;
     decltype(&GetCamera) getCamera = &GetCamera;
     decltype(&Raycast) raycast = &Raycast;
+    decltype(&SetCameraPosition) setCameraPosition = &SetCameraPosition;
+    decltype(&CameraLookAt) cameraLookAt = &CameraLookAt;
+    decltype(&GetText) getText = &GetText;
+    decltype(&SetText) setText = &SetText;
+    decltype(&GetVisible) getVisible = &GetVisible;
+    decltype(&SetVisible) setVisible = &SetVisible;
+    decltype(&QuitGame) quit = &QuitGame;
+    decltype(&LoadSceneByName) loadScene = &LoadSceneByName;
 };
 
 // ---- Entry points: C++ -> C# ---------------------------------------------------
@@ -176,6 +226,7 @@ struct Managed {
     void (CORECLR_DELEGATE_CALLTYPE* clear)() = nullptr;
     int (CORECLR_DELEGATE_CALLTYPE* list)(char*, int) = nullptr;
     void (CORECLR_DELEGATE_CALLTYPE* collision)(std::uint64_t, std::uint64_t, float) = nullptr;
+    void (CORECLR_DELEGATE_CALLTYPE* click)(std::uint64_t) = nullptr;
 };
 
 void* LoadLib(const char_t* path) {
@@ -195,10 +246,12 @@ F Symbol(void* library, const char* name) {
 }
 
 // Starts CoreCLR and returns the function that resolves managed methods.
-load_assembly_and_get_function_pointer_fn StartRuntime(const fs::path& runtimeConfig) {
+load_assembly_and_get_function_pointer_fn StartRuntime(const fs::path& runtimeConfig, const fs::path& dotnet) {
     char_t path[4096];
     size_t size = sizeof(path) / sizeof(char_t);
-    if (get_hostfxr_path(path, &size, nullptr) != 0) return nullptr;
+    // Look in the bundled runtime if there is one, otherwise on the system.
+    get_hostfxr_parameters search{sizeof(get_hostfxr_parameters), nullptr, dotnet.c_str()};
+    if (get_hostfxr_path(path, &size, dotnet.empty() ? nullptr : &search) != 0) return nullptr;
     void* library = LoadLib(path);
     if (!library) return nullptr;
 
@@ -208,7 +261,8 @@ load_assembly_and_get_function_pointer_fn StartRuntime(const fs::path& runtimeCo
     if (!initialize || !getDelegate || !close) return nullptr;
 
     hostfxr_handle context = nullptr;
-    const int result = initialize(runtimeConfig.c_str(), nullptr, &context);
+    hostfxr_initialize_parameters parameters{sizeof(hostfxr_initialize_parameters), nullptr, dotnet.c_str()};
+    const int result = initialize(runtimeConfig.c_str(), dotnet.empty() ? nullptr : &parameters, &context);
     void* function = nullptr;
     if (result >= 0 && result <= 2 && context)
         getDelegate(context, hdt_load_assembly_and_get_function_pointer, &function);
@@ -286,6 +340,8 @@ bool ScriptEngine::Init(const ScriptConfig& config) {
     Impl& s = *m_impl;
     s.config.binaries = fs::absolute(config.binaries);
     s.config.project = config.project;
+    if (!config.dotnet.empty()) s.config.dotnet = fs::absolute(config.dotnet);
+    s_engine = this;
 
     const fs::path core = s.config.binaries / "Oskoma.ScriptCore.dll";
     const fs::path runtimeConfig = s.config.binaries / "Oskoma.ScriptCore.runtimeconfig.json";
@@ -294,7 +350,7 @@ bool ScriptEngine::Init(const ScriptConfig& config) {
         std::fprintf(stderr, "[Scripts] Missing files in %s\n", s.config.binaries.string().c_str());
         return false;
     }
-    const auto resolve = StartRuntime(runtimeConfig);
+    const auto resolve = StartRuntime(runtimeConfig, s.config.dotnet);
     if (!resolve) {
         std::fprintf(stderr, "[Scripts] Cannot start .NET. Is the .NET 10 runtime installed?\n");
         return false;
@@ -311,7 +367,7 @@ bool ScriptEngine::Init(const ScriptConfig& config) {
     if (!bind(m.init, OSKOMA_STR("Init")) || !bind(m.load, OSKOMA_STR("Load"))
         || !bind(m.unload, OSKOMA_STR("Unload")) || !bind(m.create, OSKOMA_STR("Create"))
         || !bind(m.update, OSKOMA_STR("Update")) || !bind(m.call, OSKOMA_STR("Call"))
-        || !bind(m.collision, OSKOMA_STR("Collision")) || !bind(m.clear, OSKOMA_STR("Clear")) || !bind(m.list, OSKOMA_STR("ListScripts"))) {
+        || !bind(m.collision, OSKOMA_STR("Collision")) || !bind(m.click, OSKOMA_STR("Click")) || !bind(m.clear, OSKOMA_STR("Clear")) || !bind(m.list, OSKOMA_STR("ListScripts"))) {
         std::fprintf(stderr, "[Scripts] Oskoma.ScriptCore.dll does not match the engine\n");
         return false;
     }
@@ -364,6 +420,10 @@ void ScriptEngine::Collision(std::uint64_t a, std::uint64_t b, float speed) {
     if (m_impl->loaded) m_impl->managed.collision(a, b, speed);
 }
 
+void ScriptEngine::Click(std::uint64_t id) {
+    if (m_impl->loaded) m_impl->managed.click(id);
+}
+
 void ScriptEngine::ResetScripts() {
     if (m_impl->ready) m_impl->managed.clear();
     m_impl->created.clear();
@@ -381,6 +441,7 @@ void ScriptEngine::Shutdown() {
     if (s.ready) s.managed.unload();   // CoreCLR itself stays until the process exits
     s.ready = s.loaded = false;
     s_scenes.clear();
+    s_engine = nullptr;
 }
 
 } // namespace oskoma

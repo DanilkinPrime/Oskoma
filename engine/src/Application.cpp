@@ -26,7 +26,14 @@ bool Application::CreateMainWindow() {
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
 
-    m_window = glfwCreateWindow(m_config.width, m_config.height, m_config.title.c_str(), nullptr, nullptr);
+    GLFWmonitor* monitor = nullptr;
+    int width = m_config.width, height = m_config.height;
+    if (m_config.fullscreen && (monitor = glfwGetPrimaryMonitor()) != nullptr) {
+        const GLFWvidmode* mode = glfwGetVideoMode(monitor);   // the desktop's resolution
+        width = mode->width;
+        height = mode->height;
+    }
+    m_window = glfwCreateWindow(width, height, m_config.title.c_str(), monitor, nullptr);
     if (!m_window) return false;
 
     glfwMakeContextCurrent(m_window);
