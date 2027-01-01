@@ -28,7 +28,7 @@ void Read(const Json& json, const char* key, V& v, int count) {
     for (int i = 0; i < count; ++i) v[i] = json.at(key).at(i).get<float>();
 }
 
-const char* const kPhysics[] = {"none", "static", "dynamic"};
+const char* const kPhysics[] = {"none", "static", "dynamic", "trigger"};
 const char* const kShapes[] = {"box", "sphere", "capsule"};
 const char* const kUi[] = {"none", "panel", "text", "button", "image"};
 
@@ -65,6 +65,13 @@ std::string Scene::ToJson(bool includeView) const {
         if (!object->model.empty()) json["model"] = object->model;
         if (!object->sprite.empty()) json["sprite"] = object->sprite;
         if (!object->script.empty()) json["script"] = object->script;
+        if (!object->fields.empty()) {
+            Json& fields = json["fields"] = Json::object();
+            for (const auto& [name, value] : object->fields) {
+                Json parsed = Json::parse(value, nullptr, false);
+                if (!parsed.is_discarded()) fields[name] = std::move(parsed);
+            }
+        }
         if (!object->texture.empty()) {
             json["texture"] = object->texture;
             json["tiling"] = Number(object->tiling);
@@ -152,6 +159,8 @@ bool Scene::FromJson(const std::string& text, std::string* error) {
             object->sprite = json.value("sprite", std::string());
             object->script = json.value("script", std::string());
             object->texture = json.value("texture", std::string());
+            if (json.contains("fields"))
+                for (const auto& [name, value] : json.at("fields").items()) object->fields[name] = value.dump();
             object->tiling = json.value("tiling", 1.0f);
             const std::string shape = json.value("collider", std::string("box"));
             object->collider = shape == "sphere" ? ShapeType::Sphere
@@ -173,7 +182,8 @@ bool Scene::FromJson(const std::string& text, std::string* error) {
             object->density = json.value("density", 1000.0f);
             const std::string physics = json.value("physics", std::string("none"));
             object->physics = physics == "static" ? PhysicsType::Static
-                            : physics == "dynamic" ? PhysicsType::Dynamic : PhysicsType::None;
+                            : physics == "dynamic" ? PhysicsType::Dynamic
+                            : physics == "trigger" ? PhysicsType::Trigger : PhysicsType::None;
             Transform& t = object->transform;
             float rotation[4] = {1, 0, 0, 0};
             Read(json, "position", t.position, 3);

@@ -6,6 +6,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cstdint>
+#include <map>
 #include <string>
 
 namespace oskoma {
@@ -21,7 +22,7 @@ struct Transform {
     }
 };
 
-enum class PhysicsType { None, Static, Dynamic };
+enum class PhysicsType { None, Static, Dynamic, Trigger };
 enum class UiType { None, Panel, Text, Button, Image };
 
 // Everything in a Scene. All the data here is saved in the scene file;
@@ -39,6 +40,8 @@ public:
 
     std::string name = "Object";
     std::string script;   // C# class, e.g. "Sandbox.Player"
+    // Values of the script's [Export] fields that differ from the code: name -> JSON.
+    std::map<std::string, std::string> fields;
     std::string model;    // "cube" or a .glb/.gltf/.obj asset
     std::string sprite;   // image asset
     std::string texture;  // image put on the 3D model

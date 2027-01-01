@@ -21,6 +21,7 @@ public static unsafe class ScriptHost
     private static GameContext? _context;
     private static Assembly? _game;
     private static readonly List<(GameObject Target, Script Script)> Scripts = new();
+    private static readonly List<Script> Pending = new();   // OnCreate not yet called
 
     [UnmanagedCallersOnly]
     public static void Init(nint api) => Native.Api = *(NativeApi*)api;
@@ -54,7 +55,11 @@ public static unsafe class ScriptHost
     public static void Unload() => Release();
 
     [UnmanagedCallersOnly]
-    public static void Clear() => Scripts.Clear();
+    public static void Clear()
+    {
+        Scripts.Clear();
+        Pending.Clear();
+    }
 
     // Newline-separated class names, zero terminated, for the editor's script list.
     [UnmanagedCallersOnly]
@@ -82,6 +87,7 @@ public static unsafe class ScriptHost
     private static void Release()
     {
         Scripts.Clear();
+        Pending.Clear();
         _game = null;
         _context?.Unload();
         _context = null;
@@ -89,75 +95,145 @@ public static unsafe class ScriptHost
         GC.WaitForPendingFinalizers();
     }
 
+    // Only builds the instance. OnCreate runs at the start of the next Update, when
+    // every script exists, so OnCreate can already use GetScript<T>().
     [UnmanagedCallersOnly]
-    public static void Create(ulong id, byte* className)
+    public static void Create(ulong id, byte* className, byte* fields)
     {
         string name = Marshal.PtrToStringUTF8((nint)className)!;
         try
         {
-            Type? type = _game?.GetType(name);
-            if (type == null || !type.IsSubclassOf(typeof(Script)))
-            {
-                Log.Info($"No script class '{name}' in Game.dll");
-                return;
-            }
-            var script = (Script)Activator.CreateInstance(type)!;
+            Script? script = Instantiate(name);
+            if (script == null) return;
             script.GameObject = new GameObject(id);
-            script.OnCreate();
+            Exports.Apply(script, Marshal.PtrToStringUTF8((nint)fields)!);
             Scripts.Add((script.GameObject, script));
+            Pending.Add(script);
         }
         catch (Exception e)
         {
-            Log.Info($"{name}.OnCreate failed: {e}");
+            Log.Info($"Cannot create {name}: {e}");
         }
     }
+
+    private static Script? Instantiate(string name)
+    {
+        Type? type = _game?.GetType(name);
+        if (type != null && type.IsSubclassOf(typeof(Script)))
+            return (Script)Activator.CreateInstance(type)!;
+        Log.Info($"No script class '{name}' in Game.dll");
+        return null;
+    }
+
+    internal static T? Find<T>(ulong id) where T : class
+    {
+        foreach (var (target, script) in Scripts)
+            if (target.Id == id && script is T match && target.Exists) return match;
+        return null;
+    }
+
+    internal static T? FindAny<T>() where T : class
+    {
+        foreach (var (target, script) in Scripts)
+            if (script is T match && target.Exists) return match;
+        return null;
+    }
+
+    // Runs a callback of one script. A script that throws is logged and disabled.
+    private static void Guard(Script script, string callback, Action action)
+    {
+        try { action(); }
+        catch (Exception e)
+        {
+            Log.Info($"{script.GetType().Name}.{callback} failed, script disabled: {e}");
+            Scripts.RemoveAll(entry => entry.Script == script);
+        }
+    }
+
+    // A copy, because a callback that fails changes the list.
+    private static (GameObject Target, Script Script)[] Snapshot() => Scripts.ToArray();
 
     [UnmanagedCallersOnly]
     public static void Update(float deltaTime)
     {
         Time.DeltaTime = deltaTime;
-        for (int i = Scripts.Count - 1; i >= 0; --i)
+        Script[] created = Pending.ToArray();
+        Pending.Clear();
+        foreach (Script script in created) Guard(script, "OnCreate", script.OnCreate);
+
+        foreach (var (target, script) in Snapshot())
         {
-            var (target, script) = Scripts[i];
-            if (!target.Exists) { Scripts.RemoveAt(i); continue; }
-            try { script.OnUpdate(deltaTime); }
-            catch (Exception e)
+            if (!Scripts.Contains((target, script))) continue;
+            if (!target.Exists) { Scripts.Remove((target, script)); continue; }
+            Guard(script, "OnUpdate", () =>
             {
-                Log.Info($"{script.GetType().Name} disabled: {e}");
-                Scripts.RemoveAt(i);
-            }
+                script.OnUpdate(deltaTime);
+                script.Tick(deltaTime);
+            });
         }
     }
 
     [UnmanagedCallersOnly]
     public static void Click(ulong id)
     {
-        for (int i = Scripts.Count - 1; i >= 0; --i)
-        {
-            var (target, script) = Scripts[i];
-            if (target.Id != id) continue;
-            try { script.OnClick(); }
-            catch (Exception e)
-            {
-                Log.Info($"{script.GetType().Name} disabled: {e}");
-                Scripts.RemoveAt(i);
-            }
-        }
+        foreach (var (target, script) in Snapshot())
+            if (target.Id == id) Guard(script, "OnClick", script.OnClick);
     }
 
     [UnmanagedCallersOnly]
     public static void Collision(ulong a, ulong b, float speed)
     {
-        for (int i = Scripts.Count - 1; i >= 0; --i)
+        foreach (var (target, script) in Snapshot())
         {
-            var (target, script) = Scripts[i];
             if (target.Id != a && target.Id != b) continue;
-            try { script.OnCollision(new GameObject(target.Id == a ? b : a), speed); }
-            catch (Exception e)
+            var other = new GameObject(target.Id == a ? b : a);
+            Guard(script, "OnCollision", () =>
             {
-                Log.Info($"{script.GetType().Name} disabled: {e}");
-                Scripts.RemoveAt(i);
-            }
+                script.OnCollisionEnter(other);
+                script.OnCollision(other, speed);
+            });
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    public static void Trigger(ulong a, ulong b)
+    {
+        foreach (var (target, script) in Snapshot())
+        {
+            if (target.Id != a && target.Id != b) continue;
+            var other = new GameObject(target.Id == a ? b : a);
+            Guard(script, "OnTriggerEnter", () => script.OnTriggerEnter(other));
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    public static void SetFields(ulong id, byte* fields)
+    {
+        string values = Marshal.PtrToStringUTF8((nint)fields)!;
+        foreach (var (target, script) in Snapshot())
+            if (target.Id == id) Guard(script, "SetFields", () => Exports.Apply(script, values));
+    }
+
+    // JSON description of the [Export] fields of a class, zero terminated.
+    [UnmanagedCallersOnly]
+    public static int ListFields(byte* className, byte* buffer, int capacity)
+    {
+        string name = Marshal.PtrToStringUTF8((nint)className)!;
+        buffer[0] = 0;
+        try
+        {
+            Script? script = Instantiate(name);
+            if (script == null) return 0;
+            byte[] bytes = Exports.Describe(script);
+            if (bytes.Length >= capacity) return 0;
+            bytes.CopyTo(new Span<byte>(buffer, capacity));
+            buffer[bytes.Length] = 0;
+            return bytes.Length;
+        }
+        catch (Exception e)
+        {
+            Log.Info($"Cannot read the fields of {name}: {e.Message}");
+            return 0;
         }
     }
 

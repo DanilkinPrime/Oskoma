@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Oskoma;
 
 /// <summary>Base class for game scripts. One instance per GameObject.</summary>
-public abstract class Script
+public abstract partial class Script
 {
     public GameObject GameObject { get; internal set; } = null!;
 
@@ -11,6 +11,10 @@ public abstract class Script
     public virtual void OnUpdate(float deltaTime) { }
     /// <summary>A physics body touched this one. speed is in meters per second.</summary>
     public virtual void OnCollision(GameObject other, float speed) { }
+    /// <summary>The same moment as OnCollision, when the speed doesn't matter.</summary>
+    public virtual void OnCollisionEnter(GameObject other) { }
+    /// <summary>A dynamic body entered a trigger. Called on both objects.</summary>
+    public virtual void OnTriggerEnter(GameObject other) { }
     /// <summary>This object is a UI button and was clicked.</summary>
     public virtual void OnClick() { }
 }
@@ -105,6 +109,16 @@ public sealed unsafe class GameObject
 
     public void Destroy() => Native.Api.Destroy(_id);
 
+    /// <summary>The script on this object, or null if it has none of this type.</summary>
+    public T? GetScript<T>() where T : class => ScriptHost.Find<T>(_id);
+
+    /// <summary>A copy of this object (model, physics, script, fields) at a position.</summary>
+    public GameObject? Clone(Vector3 position)
+    {
+        ulong id = Native.Api.Clone(_id, &position);
+        return id == 0 ? null : new GameObject(id);
+    }
+
     public bool Visible
     {
         get => Native.Api.GetVisible(_id) != 0;
@@ -126,6 +140,9 @@ public sealed unsafe class GameObject
         }
     }
     internal ulong Id => _id;
+
+    /// <summary>The first script of a type in the scene, such as a game manager.</summary>
+    public static T? FindScript<T>() where T : class => ScriptHost.FindAny<T>();
 
     public static GameObject? Find(string name)
     {

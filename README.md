@@ -2,6 +2,42 @@
 
 A small C++17 / OpenGL 3.3 engine.
 
+## Writing scripts
+
+```csharp
+public class Enemy : Script
+{
+    [Export(0, 100)] public int Health = 30;   // slider in the Inspector
+    [Export] public float Respawn = 3;
+
+    public void TakeDamage(int amount)          // any script can call this
+    {
+        Health -= amount;
+        if (Health <= 0) GameObject.Destroy();
+    }
+
+    public override void OnCreate() =>
+        InvokeRepeating(() => Log.Info("still here"), 2, 2);
+
+    public override void OnCollisionEnter(GameObject other) =>
+        other.GetScript<Player>()?.Hurt(1);     // your own method on Player
+}
+```
+
+- **Other scripts:** `other.GetScript<T>()`, `GameObject.FindScript<T>()`,
+  `GameObject.Find("name")`. All scripts exist before the first `OnCreate`.
+- **Events:** `OnCollisionEnter(other)`, `OnCollision(other, speed)`,
+  `OnTriggerEnter(other)`, `OnClick()`. For a trigger, set **Physics** to
+  **Trigger**. Only dynamic bodies set it off, and rays pass through it.
+- **Inspector fields:** `[Export]` on a `float`, `int`, `bool`, `string` or
+  `Vector3`. Only values you change are saved; **Reset** returns to the code's value.
+- **Timers:** `Invoke(action, seconds)`, `InvokeRepeating(action, delay, interval)`
+  and `StartCoroutine(...)` with `yield return new WaitForSeconds(1)`. Keep the
+  returned `GameTimer` to `Cancel()` it. Timers stop with their object.
+- **Spawning:** `GameObject.Clone(position)` copies an object with its script.
+- **Errors:** a script that throws is disabled and the **Console** panel shows
+  the file and line. Compile errors appear there too.
+
 ## Export the game
 
 The `player` target is the game without the editor. Its name comes from the title
@@ -13,7 +49,12 @@ pick the latest run and download **game-windows**. Unzip it and run
 `OskomaDemo.exe`. The export includes the .NET runtime, so players don't install
 .NET. `game-linux` and `game-macos` are `.tar.gz` files.
 
-Push a tag to also publish the three downloads on the Releases page:
+The same run has **engine-windows**: the editor. Unzip it and run
+`OskomaEditor.exe`. It edits the `assets` folder next to it, so to export what
+you made, copy that folder over `sandbox/assets` and push. Changing C# scripts
+with hot reload needs the source code and the .NET SDK.
+
+Push a tag to also publish the downloads on the Releases page:
 
     git tag v1.0
     git push origin v1.0

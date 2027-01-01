@@ -66,7 +66,7 @@ public:
         const float speed = (a.GetPointVelocity(point) - b.GetPointVelocity(point)).Dot(manifold.mWorldSpaceNormal);
         const std::lock_guard<std::mutex> lock(mutex);
         events.push_back({a.GetID().GetIndexAndSequenceNumber(), b.GetID().GetIndexAndSequenceNumber(),
-                          std::max(speed, 0.0f)});
+                          std::max(speed, 0.0f), a.IsSensor() || b.IsSensor()});
     }
     std::mutex mutex;
     std::vector<Contact> events;
@@ -75,6 +75,15 @@ public:
 struct Pose {
     glm::vec3 position;
     glm::quat rotation;
+};
+
+// Rays pass through triggers and skip one chosen body.
+class SolidBodies final : public JPH::BodyFilter {
+public:
+    explicit SolidBodies(JPH::BodyID ignored) : ignored(ignored) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override { return id != ignored; }
+    bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+    JPH::BodyID ignored;
 };
 
 JPH::Vec3 ToJolt(glm::vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }
@@ -162,11 +171,17 @@ BodyId PhysicsWorld::Add(glm::vec3 position, glm::quat rotation, const BodySetti
     shape->SetDensity(std::max(body.density, 1.0f));
 
     const bool dynamic = body.type == BodyType::Dynamic;
+    const bool trigger = body.type == BodyType::Trigger;
     JPH::BodyCreationSettings settings(
         shape, JPH::RVec3(position.x, position.y, position.z),
         JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w),
-        dynamic ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
-        dynamic ? Layers::kMoving : Layers::kStatic);
+        dynamic ? JPH::EMotionType::Dynamic : trigger ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
+        dynamic || trigger ? Layers::kMoving : Layers::kStatic);
+    if (trigger) {
+        // Kinematic and always awake, so a body resting inside does not "enter" twice.
+        settings.mIsSensor = true;
+        settings.mAllowSleeping = false;
+    }
     settings.mFriction = 0.6f;
     settings.mRestitution = glm::clamp(body.restitution, 0.0f, 1.0f);
     if (dynamic) settings.mMotionQuality = JPH::EMotionQuality::LinearCast;   // no tunneling
@@ -175,7 +190,7 @@ BodyId PhysicsWorld::Add(glm::vec3 position, glm::quat rotation, const BodySetti
                               | JPH::EAllowedDOFs::TranslationZ;
 
     const JPH::BodyID created = m_impl->system.GetBodyInterface().CreateAndAddBody(
-        settings, dynamic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        settings, dynamic || trigger ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
     if (created.IsInvalid()) return kNoBody;   // body limit reached
     const BodyId id = created.GetIndexAndSequenceNumber();
     m_impl->previous[id] = {position, rotation};
@@ -246,7 +261,7 @@ bool PhysicsWorld::Raycast(glm::vec3 origin, glm::vec3 direction, float maxDista
     const glm::vec3 unit = direction / length;
     const JPH::RRayCast ray(JPH::RVec3(origin.x, origin.y, origin.z), ToJolt(unit * maxDistance));
     JPH::RayCastResult result;
-    const JPH::IgnoreSingleBodyFilter filter{JPH::BodyID(ignore)};
+    const SolidBodies filter{JPH::BodyID(ignore)};
     if (!m_impl->system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter)) return false;
 
     const JPH::BodyLockRead lock(m_impl->system.GetBodyLockInterface(), result.mBodyID);

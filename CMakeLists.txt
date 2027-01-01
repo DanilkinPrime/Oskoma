@@ -138,6 +138,7 @@ target_link_libraries(runtime PUBLIC oskoma imgui)
 
 add_executable(sandbox sandbox/main.cpp sandbox/Editor.cpp)      # the editor
 target_link_libraries(sandbox PRIVATE runtime)
+target_include_directories(sandbox PRIVATE ${json_SOURCE_DIR}/single_include)
 
 # The exported game. Its file name comes from the title in assets/game.json.
 set(game_json "${CMAKE_CURRENT_SOURCE_DIR}/sandbox/assets/game.json")
@@ -182,15 +183,16 @@ add_custom_target(scripts ALL
 if(WIN32)
     add_custom_command(TARGET sandbox POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${NETHOST_DIR}/nethost.dll" "$<TARGET_FILE_DIR:sandbox>")
-    install(FILES "${NETHOST_DIR}/nethost.dll" DESTINATION . COMPONENT game)
 endif()
 
-install(DIRECTORY "$<TARGET_FILE_DIR:sandbox>/scripts" DESTINATION . COMPONENT game PATTERN "*.pdb" EXCLUDE)
+# Two downloads: "game" (what players get) and "editor" (the engine you work in).
 install(TARGETS player RUNTIME DESTINATION . COMPONENT game)
-install(DIRECTORY sandbox/assets DESTINATION . COMPONENT game PATTERN "*.tmp" EXCLUDE)
+install(PROGRAMS "$<TARGET_FILE:sandbox>" DESTINATION . COMPONENT editor
+        RENAME "OskomaEditor${CMAKE_EXECUTABLE_SUFFIX}")
 
-# Put a private copy of the .NET runtime into the export, so players install nothing.
-option(OSKOMA_BUNDLE_DOTNET "Ship the .NET runtime with the exported game" ON)
+# A private copy of the .NET runtime, so nothing has to be installed to run them.
+option(OSKOMA_BUNDLE_DOTNET "Ship the .NET runtime with the game and editor" ON)
+set(dotnet_folders "")
 if(OSKOMA_BUNDLE_DOTNET)
     foreach(part host/fxr shared/Microsoft.NETCore.App)
         file(GLOB versions RELATIVE "${DOTNET_ROOT}/${part}" "${DOTNET_ROOT}/${part}/10.*")
@@ -199,13 +201,33 @@ if(OSKOMA_BUNDLE_DOTNET)
         endif()
         list(SORT versions COMPARE NATURAL)
         list(GET versions -1 latest)
-        install(DIRECTORY "${DOTNET_ROOT}/${part}/${latest}" DESTINATION "dotnet/${part}"
-                USE_SOURCE_PERMISSIONS COMPONENT game)
-    endforeach()
-    foreach(notice LICENSE.txt ThirdPartyNotices.txt)
-        if(EXISTS "${DOTNET_ROOT}/${notice}")
-            install(FILES "${DOTNET_ROOT}/${notice}" DESTINATION dotnet COMPONENT game)
-        endif()
+        list(APPEND dotnet_folders "${part}/${latest}")
     endforeach()
 endif()
+
+foreach(component game editor)
+    # The editor keeps the .pdb files, so script errors show line numbers.
+    set(skip_symbols "")
+    if(component STREQUAL "game")
+        set(skip_symbols PATTERN "*.pdb" EXCLUDE)
+    endif()
+    install(DIRECTORY "$<TARGET_FILE_DIR:sandbox>/scripts" DESTINATION . COMPONENT ${component}
+            ${skip_symbols} PATTERN "build.log" EXCLUDE)
+    install(DIRECTORY sandbox/assets DESTINATION . COMPONENT ${component} PATTERN "*.tmp" EXCLUDE)
+    if(WIN32)
+        install(FILES "${NETHOST_DIR}/nethost.dll" DESTINATION . COMPONENT ${component})
+    endif()
+    foreach(folder IN LISTS dotnet_folders)
+        get_filename_component(parent "${folder}" DIRECTORY)
+        install(DIRECTORY "${DOTNET_ROOT}/${folder}" DESTINATION "dotnet/${parent}"
+                USE_SOURCE_PERMISSIONS COMPONENT ${component})
+    endforeach()
+    if(OSKOMA_BUNDLE_DOTNET)
+        foreach(notice LICENSE.txt ThirdPartyNotices.txt)
+            if(EXISTS "${DOTNET_ROOT}/${notice}")
+                install(FILES "${DOTNET_ROOT}/${notice}" DESTINATION dotnet COMPONENT ${component})
+            endif()
+        endforeach()
+    endif()
+endforeach()
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT sandbox)

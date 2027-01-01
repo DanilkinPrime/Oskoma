@@ -26,6 +26,7 @@ bool Runtime::Init(const fs::path& scriptsDir, const fs::path& project) {
         audio.Play(m_hit, std::min(speed / 10.0f, 1.0f), 0.85f + 0.3f * std::fmod(speed, 1.0f));
         m_hitCooldown = 0.04f;
     };
+    scene.onTrigger = [this](GameObject& a, GameObject& b) { scripts.Trigger(a.Id(), b.Id()); };
     scene.colliderSize = [this](const GameObject& object) {
         const oskoma::Model* model = assets.GetModel(object.model);
         return model ? model->size : glm::vec3(1.0f);

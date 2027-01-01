@@ -70,7 +70,9 @@ void Scene::AddBody(GameObject& object) {
     const Transform& t = object.transform;
     BodySettings settings;
     settings.shape = object.collider;
-    settings.type = object.physics == PhysicsType::Static ? BodyType::Static : BodyType::Dynamic;
+    settings.type = object.physics == PhysicsType::Static    ? BodyType::Static
+                  : object.physics == PhysicsType::Trigger ? BodyType::Trigger
+                                                           : BodyType::Dynamic;
     settings.size = glm::abs(t.scale) * (colliderSize ? colliderSize(object) : glm::vec3(1.0f));
     settings.density = object.density;
     settings.restitution = object.restitution;
@@ -122,6 +124,10 @@ void Scene::Update(float deltaTime) {
     for (const Contact& contact : m_physics.TakeContacts()) {
         const auto a = m_bodies.find(contact.a), b = m_bodies.find(contact.b);
         if (a == m_bodies.end() || b == m_bodies.end()) continue;
+        if (contact.trigger) {
+            if (onTrigger) onTrigger(*a->second, *b->second);
+            continue;
+        }
         a->second->OnCollision(*b->second, contact.speed);
         b->second->OnCollision(*a->second, contact.speed);
         if (onImpact) onImpact(*a->second, *b->second, contact.speed);

@@ -6,6 +6,7 @@
 #include <GLFW/glfw3.h>
 
 #include <imgui.h>
+#include <nlohmann/json.hpp>
 #include <imgui_internal.h>   // DockBuilder, for the default layout
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
@@ -58,6 +59,11 @@ bool Editor::Init() {
     ImGui_ImplOpenGL3_Init("#version 330 core");
     m_imguiReady = true;
 
+    m_scripts.onLog = [this](const std::string& line) {
+        m_console.push_back(line);
+        if (m_console.size() > 500) m_console.pop_front();
+        m_consoleScroll = true;
+    };
     if (!m_game.Init(m_scripts_dir, OSKOMA_SCRIPT_PROJECT)) return false;
     m_shoot = m_game.audio.Load((m_assets.Root() / "shoot.wav").string(), 4);
     m_config.Load(m_assets.Root() / "game.json");
@@ -221,13 +227,15 @@ void Editor::Render() {
 
     DrawMenuBar();
 
-    const ImGuiID dock = ImGui::GetID("OskomaDock");
+    const ImGuiID dock = ImGui::GetID("OskomaDock2");
     if (!ImGui::DockBuilderGetNode(dock)) {   // first run: no saved layout yet
         ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(dock, ImGui::GetMainViewport()->WorkSize);
         ImGuiID center = dock;
         const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
         const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.28f, nullptr, &center);
+        const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.22f, nullptr, &center);
+        ImGui::DockBuilderDockWindow("Console", bottom);
         ImGui::DockBuilderDockWindow("Hierarchy", left);
         ImGui::DockBuilderDockWindow("Inspector", right);
         ImGui::DockBuilderDockWindow("Viewport", center);
@@ -238,6 +246,7 @@ void Editor::Render() {
     DrawHierarchy();
     DrawInspector();
     DrawViewport();
+    DrawConsole();
 
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -494,6 +503,7 @@ void Editor::DrawInspector() {
     ImGui::DragFloat3("Scale", glm::value_ptr(t.scale), object->sprite.empty() ? 0.05f : 1.0f, 0.01f, 10000.0f);
 
     ImGui::SeparatorText("Appearance");
+    ImGui::Checkbox("Visible", &object->visible);
     const auto combo = [](const char* label, std::string& value, const std::vector<std::string>& options) {
         if (!ImGui::BeginCombo(label, value.empty() ? "(none)" : value.c_str())) return;
         if (ImGui::Selectable("(none)", value.empty())) value.clear();
@@ -514,9 +524,11 @@ void Editor::DrawInspector() {
     DrawPreview(object->sprite.empty() ? object->texture : object->sprite);
 
     ImGui::SeparatorText("Behaviour");
-    combo("C# script", object->script, m_scripts.ScriptNames());
+    ImGui::EndDisabled();
+    DrawScript(*object);   // its fields can be tuned during Play
+    ImGui::BeginDisabled(running);
     int physics = static_cast<int>(object->physics);
-    if (ImGui::Combo("Physics", &physics, "None\0Static\0Dynamic\0"))
+    if (ImGui::Combo("Physics", &physics, "None\0Static\0Dynamic\0Trigger\0"))
         object->physics = static_cast<PhysicsType>(physics);
     if (object->physics != PhysicsType::None) {
         int shape = static_cast<int>(object->collider);
@@ -576,12 +588,9 @@ void Editor::DrawUiInspector(GameObject& object) {
 
     ImGui::BeginDisabled(running);
     ImGui::SeparatorText("Behaviour");
-    if (ImGui::BeginCombo("C# script", object.script.empty() ? "(none)" : object.script.c_str())) {
-        if (ImGui::Selectable("(none)", object.script.empty())) object.script.clear();
-        for (const std::string& name : m_scripts.ScriptNames())
-            if (ImGui::Selectable(name.c_str(), object.script == name)) object.script = name;
-        ImGui::EndCombo();
-    }
+    ImGui::EndDisabled();
+    DrawScript(object);
+    ImGui::BeginDisabled(running);
     ImGui::Spacing();
     if (ImGui::Button("Bring forward")) m_scene.Move(object, 1);
     ImGui::SameLine();
@@ -591,6 +600,96 @@ void Editor::DrawUiInspector(GameObject& object) {
     const bool remove = ImGui::Button("Delete");
     ImGui::EndDisabled();
     if (remove) DeleteSelected();   // `object` is gone after this
+}
+
+void Editor::DrawScript(GameObject& object) {
+    const bool running = m_scene.IsRunning();
+    ImGui::BeginDisabled(running);
+    if (ImGui::BeginCombo("C# script", object.script.empty() ? "(none)" : object.script.c_str())) {
+        const auto choose = [&object](const std::string& name) {
+            if (name != object.script) object.fields.clear();
+            object.script = name;
+        };
+        if (ImGui::Selectable("(none)", object.script.empty())) choose("");
+        for (const std::string& name : m_scripts.ScriptNames())
+            if (ImGui::Selectable(name.c_str(), object.script == name)) choose(name);
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+
+    using Json = nlohmann::json;
+    for (const oskoma::ScriptField& field : m_scripts.Fields(object.script)) {
+        const auto saved = object.fields.find(field.name);
+        const bool overridden = saved != object.fields.end();
+        Json value = Json::parse(overridden ? saved->second : field.value, nullptr, false);
+        const Json original = Json::parse(field.value, nullptr, false);
+        if (value.type_name() != original.type_name()) value = original;   // the code changed
+
+        ImGui::PushID(field.name.c_str());
+        const char* label = field.name.c_str();
+        const bool slider = field.max > field.min;
+        bool changed = false;
+        if (field.type == "float") {
+            float number = value.get<float>();
+            changed = slider ? ImGui::SliderFloat(label, &number, field.min, field.max)
+                             : ImGui::DragFloat(label, &number, 0.1f);
+            if (changed) value = number;
+        } else if (field.type == "int") {
+            int number = value.get<int>();
+            changed = slider ? ImGui::SliderInt(label, &number, static_cast<int>(field.min), static_cast<int>(field.max))
+                             : ImGui::DragInt(label, &number);
+            if (changed) value = number;
+        } else if (field.type == "bool") {
+            bool flag = value.get<bool>();
+            changed = ImGui::Checkbox(label, &flag);
+            if (changed) value = flag;
+        } else if (field.type == "string") {
+            std::string text = value.get<std::string>();
+            changed = ImGui::InputText(label, &text);
+            if (changed) value = text;
+        } else if (field.type == "vector3") {
+            glm::vec3 v(value.at(0).get<float>(), value.at(1).get<float>(), value.at(2).get<float>());
+            changed = ImGui::DragFloat3(label, &v.x, 0.1f);
+            if (changed) value = {v.x, v.y, v.z};
+        }
+        bool reset = false;
+        if (overridden) {
+            ImGui::SameLine();
+            reset = ImGui::SmallButton("Reset");
+        }
+        ImGui::PopID();
+
+        if (changed) object.fields[field.name] = value.dump(-1, ' ', false, Json::error_handler_t::replace);
+        if (reset) {
+            object.fields.erase(field.name);
+            value = original;
+        }
+        if ((changed || reset) && running) m_scripts.SetFields(object.Id(), Json{{field.name, value}}.dump());
+    }
+    if (running && !object.script.empty()) ImGui::TextDisabled("Changes made during Play are undone by Stop.");
+}
+
+void Editor::DrawConsole() {
+    if (ImGui::Begin("Console")) {
+        if (ImGui::Button("Clear")) m_console.clear();
+        ImGui::SameLine();
+        const bool copy = ImGui::Button("Copy");
+        ImGui::BeginChild("lines");
+        std::string all;
+        for (const std::string& line : m_console) {
+            const bool bad = line.find("failed") != std::string::npos || line.find("error") != std::string::npos
+                          || line.find("Cannot") != std::string::npos;
+            if (bad) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 120, 110, 255));
+            ImGui::TextWrapped("%s", line.c_str());
+            if (bad) ImGui::PopStyleColor();
+            if (copy) all += line + "\n";
+        }
+        if (copy) ImGui::SetClipboardText(all.c_str());
+        if (m_consoleScroll) ImGui::SetScrollHereY(1.0f);
+        m_consoleScroll = false;
+        ImGui::EndChild();
+    }
+    ImGui::End();
 }
 
 // Outline, move and resize of UI elements while editing.

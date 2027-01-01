@@ -4,6 +4,7 @@
 #include <oskoma/Application.h>
 #include <oskoma/GameConfig.h>
 
+#include <deque>
 #include <filesystem>
 #include <string>
 
@@ -33,6 +34,8 @@ private:
     void DrawEnvironment();
     void DrawPreview(const std::string& image);
     void DrawViewport();
+    void DrawConsole();
+    void DrawScript(oskoma::GameObject& object);   // class picker and [Export] fields
     void DrawUiOverlay(ImVec2 origin, glm::vec2 size);
     void DrawUiInspector(oskoma::GameObject& object);
     void Pick(glm::vec2 mouse, glm::vec2 size);
@@ -53,6 +56,8 @@ private:
     std::string m_saved;      // scene as last loaded or saved
     std::string m_snapshot;   // scene before Play
     std::string m_status;
+    std::deque<std::string> m_console;
+    bool m_consoleScroll = false;
     std::uint64_t m_selected = 0;
     std::uint64_t m_eulerFor = 0;
     glm::vec3 m_euler{0.0f};

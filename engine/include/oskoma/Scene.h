@@ -26,6 +26,7 @@ public:
     Camera2D camera2D;
 
     std::function<void(GameObject&, GameObject&, float speed)> onImpact;
+    std::function<void(GameObject&, GameObject&)> onTrigger;   // something entered a trigger
     // Collider box of an object before scaling; 1 x 1 x 1 if not set.
     std::function<glm::vec3(const GameObject&)> colliderSize;
 

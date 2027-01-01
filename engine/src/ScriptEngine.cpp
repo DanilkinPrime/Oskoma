@@ -2,6 +2,7 @@
 #include "oskoma/Input.h"
 #include "oskoma/Scene.h"
 
+#include <nlohmann/json.hpp>
 #include <nethost.h>
 #include <hostfxr.h>
 #include <coreclr_delegates.h>
@@ -22,11 +23,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <future>
 #include <sstream>
 #include <string>
 #include <system_error>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -48,9 +51,24 @@ GameObject* FindObject(std::uint64_t id, Scene** owner = nullptr) {
     return nullptr;
 }
 
+void Emit(const std::string& line) {
+    std::printf("%s\n", line.c_str());
+    std::fflush(stdout);
+    if (s_engine && s_engine->onLog) s_engine->onLog(line);
+}
+
+std::string FieldsJson(const GameObject& object) {
+    nlohmann::json json = nlohmann::json::object();
+    for (const auto& [name, value] : object.fields) {
+        auto parsed = nlohmann::json::parse(value, nullptr, false);
+        if (!parsed.is_discarded()) json[name] = std::move(parsed);
+    }
+    return json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 // ---- Internal calls: C# -> C++ ------------------------------------------------
 // The order must match NativeApi in managed/Oskoma.ScriptCore/Native.cs.
-void Log(const char* message) { std::printf("[C#] %s\n", message); std::fflush(stdout); }
+void Log(const char* message) { Emit(std::string("[C#] ") + message); }
 int IsKeyDown(int key)     { return Input::IsKeyDown(key); }
 int WasKeyPressed(int key) { return Input::WasKeyPressed(key); }
 int Exists(std::uint64_t id) { return FindObject(id) != nullptr; }
@@ -162,6 +180,17 @@ void LoadSceneByName(const char* name) {
     if (s_engine && s_engine->onLoadScene) s_engine->onLoadScene(name);
 }
 
+// A copy of an object, moved to a position. Returns the new id.
+std::uint64_t Clone(std::uint64_t id, const glm::vec3* position) {
+    Scene* scene = nullptr;
+    const GameObject* source = FindObject(id, &scene);
+    if (!source) return 0;
+    GameObject& copy = scene->Duplicate(*source);
+    copy.transform.position = *position;
+    scene->AddBody(copy);
+    return copy.Id();
+}
+
 // Matches the C# NativeRayHit struct.
 struct ScriptRayHit {
     std::uint64_t id;
@@ -213,6 +242,7 @@ struct NativeApi {
     decltype(&SetVisible) setVisible = &SetVisible;
     decltype(&QuitGame) quit = &QuitGame;
     decltype(&LoadSceneByName) loadScene = &LoadSceneByName;
+    decltype(&Clone) clone = &Clone;
 };
 
 // ---- Entry points: C++ -> C# ---------------------------------------------------
@@ -220,13 +250,16 @@ struct Managed {
     void (CORECLR_DELEGATE_CALLTYPE* init)(const NativeApi*) = nullptr;
     int (CORECLR_DELEGATE_CALLTYPE* load)(const char*) = nullptr;
     void (CORECLR_DELEGATE_CALLTYPE* unload)() = nullptr;
-    void (CORECLR_DELEGATE_CALLTYPE* create)(std::uint64_t, const char*) = nullptr;
+    void (CORECLR_DELEGATE_CALLTYPE* create)(std::uint64_t, const char*, const char*) = nullptr;
     void (CORECLR_DELEGATE_CALLTYPE* update)(float) = nullptr;
     int (CORECLR_DELEGATE_CALLTYPE* call)(const char*, const char*) = nullptr;
     void (CORECLR_DELEGATE_CALLTYPE* clear)() = nullptr;
     int (CORECLR_DELEGATE_CALLTYPE* list)(char*, int) = nullptr;
     void (CORECLR_DELEGATE_CALLTYPE* collision)(std::uint64_t, std::uint64_t, float) = nullptr;
     void (CORECLR_DELEGATE_CALLTYPE* click)(std::uint64_t) = nullptr;
+    void (CORECLR_DELEGATE_CALLTYPE* trigger)(std::uint64_t, std::uint64_t) = nullptr;
+    void (CORECLR_DELEGATE_CALLTYPE* setFields)(std::uint64_t, const char*) = nullptr;
+    int (CORECLR_DELEGATE_CALLTYPE* listFields)(const char*, char*, int) = nullptr;
 };
 
 void* LoadLib(const char_t* path) {
@@ -304,15 +337,17 @@ struct ScriptEngine::Impl {
     float pollTimer = 0.0f;
     std::future<int> build;
     std::vector<std::string> names;
+    std::unordered_map<std::string, std::vector<ScriptField>> fields;   // cache per class
+
+    fs::path BuildLog() const { return config.binaries / "build.log"; }
 
     void StartBuild() {
         // Source files changed from now on trigger another build.
         stamp = SourceStamp(config.project.parent_path(), fileCount);
         const std::string out = config.binaries.string();
         const std::string command = "dotnet build \"" + config.project.string() + "\" -c Release -o \"" + out
-                                  + "\" \"-p:ScriptCoreDir=" + out + "\" --nologo -v:q";
-        std::printf("[Scripts] Compiling...\n");
-        std::fflush(stdout);
+                                  + "\" \"-p:ScriptCoreDir=" + out + "\" --nologo -v:q > \"" + BuildLog().string() + "\" 2>&1";
+        Emit("[Scripts] Compiling...");
         build = std::async(std::launch::async, [command] { return std::system(command.c_str()); });
     }
 
@@ -321,6 +356,7 @@ struct ScriptEngine::Impl {
         if (!managed.load(dll.c_str())) return false;
         loaded = true;
         created.clear();   // every script gets a fresh instance and OnCreate
+        fields.clear();
 
         std::vector<char> buffer(16 * 1024, '\0');
         managed.list(buffer.data(), static_cast<int>(buffer.size()));
@@ -367,7 +403,9 @@ bool ScriptEngine::Init(const ScriptConfig& config) {
     if (!bind(m.init, OSKOMA_STR("Init")) || !bind(m.load, OSKOMA_STR("Load"))
         || !bind(m.unload, OSKOMA_STR("Unload")) || !bind(m.create, OSKOMA_STR("Create"))
         || !bind(m.update, OSKOMA_STR("Update")) || !bind(m.call, OSKOMA_STR("Call"))
-        || !bind(m.collision, OSKOMA_STR("Collision")) || !bind(m.click, OSKOMA_STR("Click")) || !bind(m.clear, OSKOMA_STR("Clear")) || !bind(m.list, OSKOMA_STR("ListScripts"))) {
+        || !bind(m.collision, OSKOMA_STR("Collision")) || !bind(m.click, OSKOMA_STR("Click"))
+        || !bind(m.trigger, OSKOMA_STR("Trigger")) || !bind(m.setFields, OSKOMA_STR("SetFields"))
+        || !bind(m.listFields, OSKOMA_STR("ListFields")) || !bind(m.clear, OSKOMA_STR("Clear")) || !bind(m.list, OSKOMA_STR("ListScripts"))) {
         std::fprintf(stderr, "[Scripts] Oskoma.ScriptCore.dll does not match the engine\n");
         return false;
     }
@@ -391,10 +429,13 @@ void ScriptEngine::Update(float deltaTime, bool running) {
 
     if (s.build.valid() && s.build.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         if (s.build.get() != 0) {
-            std::fprintf(stderr, "[Scripts] Build failed, keeping the previous code\n");
+            std::ifstream log(s.BuildLog());
+            std::unordered_set<std::string> seen;   // dotnet repeats errors in its summary
+            for (std::string line; std::getline(log, line);)
+                if (line.find("error") != std::string::npos && seen.insert(line).second) Emit(line);
+            Emit("[Scripts] Build failed, keeping the previous code");
         } else if (s.Load()) {   // between frames, so no script is running
-            std::printf("[Scripts] Reloaded\n");
-            std::fflush(stdout);
+            Emit("[Scripts] Reloaded");
             if (onLoaded) onLoaded();
         }
     }
@@ -411,9 +452,9 @@ void ScriptEngine::Update(float deltaTime, bool running) {
     for (Scene* scene : s_scenes)
         scene->ForEach([&](GameObject& object) {
             if (!object.script.empty() && s.created.insert(object.Id()).second)
-                s.managed.create(object.Id(), object.script.c_str());   // calls OnCreate
+                s.managed.create(object.Id(), object.script.c_str(), FieldsJson(object).c_str());
         });
-    s.managed.update(deltaTime);                                        // calls OnUpdate
+    s.managed.update(deltaTime);                          // calls OnCreate, OnUpdate, timers
 }
 
 void ScriptEngine::Collision(std::uint64_t a, std::uint64_t b, float speed) {
@@ -422,6 +463,32 @@ void ScriptEngine::Collision(std::uint64_t a, std::uint64_t b, float speed) {
 
 void ScriptEngine::Click(std::uint64_t id) {
     if (m_impl->loaded) m_impl->managed.click(id);
+}
+
+void ScriptEngine::Trigger(std::uint64_t a, std::uint64_t b) {
+    if (m_impl->loaded) m_impl->managed.trigger(a, b);
+}
+
+void ScriptEngine::SetFields(std::uint64_t id, const std::string& json) {
+    if (m_impl->loaded) m_impl->managed.setFields(id, json.c_str());
+}
+
+const std::vector<ScriptField>& ScriptEngine::Fields(const std::string& className) {
+    Impl& s = *m_impl;
+    static const std::vector<ScriptField> none;
+    if (!s.loaded || className.empty()) return none;
+    const auto found = s.fields.find(className);
+    if (found != s.fields.end()) return found->second;
+
+    std::vector<ScriptField>& result = s.fields[className];
+    std::vector<char> buffer(64 * 1024, '\0');
+    s.managed.listFields(className.c_str(), buffer.data(), static_cast<int>(buffer.size()));
+    const auto list = nlohmann::json::parse(buffer.data(), nullptr, false);
+    if (list.is_array())
+        for (const auto& item : list)
+            result.push_back({item.at("name").get<std::string>(), item.at("type").get<std::string>(),
+                              item.at("value").dump(), item.value("min", 0.0f), item.value("max", 0.0f)});
+    return result;
 }
 
 void ScriptEngine::ResetScripts() {

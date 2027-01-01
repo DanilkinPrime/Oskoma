@@ -6,7 +6,7 @@ namespace Sandbox;
 // Moves the sprite with the arrow keys. Edit and save while the game runs.
 public class Player : Script
 {
-    private const float Speed = 300.0f;   // pixels per second
+    [Export(0, 1000)] public float Speed = 300.0f;   // pixels per second
 
     public override void OnCreate() => Log.Info("Player created");
 

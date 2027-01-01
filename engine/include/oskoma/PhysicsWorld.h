@@ -11,7 +11,8 @@ namespace oskoma {
 using BodyId = std::uint32_t;
 constexpr BodyId kNoBody = 0xffffffffu;
 
-enum class BodyType { Static, Dynamic };
+// Trigger: nothing bumps into it, it only reports dynamic bodies that enter.
+enum class BodyType { Static, Dynamic, Trigger };
 // size = full extents. Sphere: diameter is the largest axis. Capsule: upright,
 // diameter is the larger of x and z, total height is y.
 enum class ShapeType { Box, Sphere, Capsule };
@@ -35,6 +36,7 @@ struct RayHit {
 struct Contact {
     BodyId a, b;
     float speed;   // how fast the two bodies approached each other, m/s
+    bool trigger;  // one of them is a trigger
 };
 
 // 3D rigid bodies on top of Jolt Physics. Units are meters, kilograms, seconds.
@@ -58,7 +60,7 @@ public:
     void AddImpulse(BodyId id, glm::vec3 impulse);              // kg m/s
     void SetPosition(BodyId id, glm::vec3 position);            // teleport
     void SetRotation(BodyId id, glm::quat rotation);
-    // Closest body along the ray. `direction` need not be normalized.
+    // Closest solid body (not a trigger) along the ray. `direction` need not be normalized.
     bool Raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, RayHit& hit,
                  BodyId ignore = kNoBody) const;
 

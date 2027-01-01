@@ -48,11 +48,19 @@ jobs:
           cmake --install build --config Release --component game --prefix dist
           # tar keeps the executable permission on Linux and macOS
           cmake -E chdir dist cmake -E tar czf ../game-${{ matrix.name }}.tar.gz .
+          cmake --install build --config Release --component editor --prefix editor
+          cmake -E chdir editor cmake -E tar czf ../engine-${{ matrix.name }}.tar.gz .
 
       - uses: actions/upload-artifact@v7
         with:
           name: game-${{ matrix.name }}
           path: ${{ runner.os == 'Windows' && 'dist/' || format('game-{0}.tar.gz', matrix.name) }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ matrix.name }}
+          path: ${{ runner.os == 'Windows' && 'editor/' || format('engine-{0}.tar.gz', matrix.name) }}
           if-no-files-found: error
 
   # Pushing a tag such as v1.0 publishes the exported game on the Releases page.
@@ -73,5 +81,6 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           (cd artifacts/game-windows && zip -qr ../../game-windows.zip .)
+          (cd artifacts/engine-windows && zip -qr ../../engine-windows.zip .)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
-            game-windows.zip artifacts/game-linux/*.tar.gz artifacts/game-macos/*.tar.gz
+            game-windows.zip engine-windows.zip artifacts/*/*.tar.gz

@@ -35,6 +35,7 @@ internal unsafe struct NativeApi
     public delegate* unmanaged<ulong, int, void> SetVisible;
     public delegate* unmanaged<void> Quit;
     public delegate* unmanaged<byte*, void> LoadScene;
+    public delegate* unmanaged<ulong, Vector3*, ulong> Clone;
 }
 
 // Same layout as ScriptRayHit in C++.
